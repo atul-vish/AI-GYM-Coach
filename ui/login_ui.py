@@ -1,4 +1,4 @@
-"""Login screen: 3D stage (embedded component) + native Streamlit form."""
+"""Login screen: tracking preview (embedded component) + native Streamlit form."""
 from pathlib import Path
 
 import streamlit as st
@@ -7,7 +7,7 @@ import streamlit.components.v1 as components
 from auth import validate_name
 
 HERE = Path(__file__).parent
-STAGE_HEIGHT = 740  # px; the stage fills this iframe
+STAGE_HEIGHT = 720  # px; CSS below stretches it to the window
 
 BRAND_HTML = """
 <div class="gym-brand">
@@ -16,8 +16,8 @@ BRAND_HTML = """
   </div>
   <div><span>AI Gym Trainer</span><small>Real-time form coach</small></div>
 </div>
-<h1 class="gym-title">Let's train.</h1>
-<p class="gym-lede">Enter your unique name to start. Your coach is warmed up and waiting.</p>
+<h1 class="gym-title">Start training</h1>
+<p class="gym-lede">Your sets and history are saved under your name.</p>
 """
 
 PERKS_HTML = """
@@ -26,7 +26,7 @@ PERKS_HTML = """
   <li><b>Voice coaching</b><span>Spoken cues while you move</span></li>
   <li><b>Rep counting</b><span>Every set logged to your name</span></li>
 </ul>
-<p class="gym-fine">You'll be asked for camera access next.</p>
+<p class="gym-fine">Your browser asks for the camera when you start a workout</p>
 """
 
 DEFAULT_HINT = "Letters, numbers and underscores, 3 to 24 characters."
@@ -36,6 +36,8 @@ DEFAULT_HINT = "Letters, numbers and underscores, 3 to 24 characters."
 LOGIN_ONLY_CSS = """
 [data-testid="stHeader"], [data-testid="stSidebar"],
 [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"] { display: none !important; }
+iframe { height: calc(100vh - 48px) !important; min-height: 560px; max-height: 880px; border-radius: 16px; }
+@media (max-width: 640px) { iframe { height: 440px !important; min-height: 0; } [data-testid="stElementContainer"]:has(> iframe) { height: auto !important; flex-basis: auto !important; } }
 """
 
 
@@ -58,7 +60,7 @@ def render_login() -> str | None:
         st.markdown(BRAND_HTML, unsafe_allow_html=True)
         with st.form("login_form", clear_on_submit=False):
             name = st.text_input("Name (unique)", placeholder="e.g. princekh", max_chars=24, key="login_name")
-            submitted = st.form_submit_button("Start Session  →")
+            submitted = st.form_submit_button("Start session")
 
         error = validate_name(name) if submitted else None
         if error:

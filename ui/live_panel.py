@@ -46,7 +46,7 @@ def _live_card() -> bool:
               <div class="sb-timer">{fmt_duration(elapsed())}</div>
               <div class="sb-exercise">{s.exercise}</div>
               {f'<div class="sb-rest">Rest {rest}s</div>' if rest else ""}
-              <div class="sb-bar"><span style="width:{pct}%"></span></div>
+              <div class="sb-bar" style="--n:{s.target_sets}"><span style="width:{pct}%"></span></div>
               <div class="sb-bar-note">{done} of {goal} {sessions.unit(s.exercise)}</div>
             </div>
             """

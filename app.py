@@ -17,7 +17,7 @@ HOME_PAGE = "pages/Overview.py"
 
 st.set_page_config(
     page_title="AI Real-time GYM Trainer",
-    page_icon="🏋️",
+    page_icon=":material/fitness_center:",
     layout="wide",
     initial_sidebar_state="collapsed",
 )

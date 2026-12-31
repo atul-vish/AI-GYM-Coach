@@ -26,7 +26,7 @@ def today_card(user: str) -> str:
                 f'<div class="pr-tick">{"&#10003;" if it["done"] else ""}</div>'
                 f'<div class="pr-main"><b>{escape(it["exercise"])}</b>'
                 f'<small>{it["target_sets"]} sets &times; {sessions.amount_label(it["exercise"], it["target_reps"])}</small></div>'
-                f'<div class="pr-prog"><div class="sb-bar"><span style="width:{pct}%"></span></div>'
+                f'<div class="pr-prog"><div class="sb-bar" style="--n:{it["target_sets"]}"><span style="width:{pct}%"></span></div>'
                 f'<small>{it["done_sets"]}/{it["target_sets"]} sets</small></div></div>'
             )
         body = rows

@@ -1,4 +1,4 @@
-"""Inject the Apricot Cobalt theme on the signed-in pages (sidebar included)."""
+"""Inject the app theme on the signed-in pages (sidebar included)."""
 from pathlib import Path
 
 import streamlit as st

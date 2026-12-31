@@ -11,7 +11,7 @@ from ui.components import compact
 from ui.sidebar import render_sidebar
 from ui.theme import inject_theme
 
-st.set_page_config(page_title="Workout plan", page_icon="🏋️", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="Workout plan", page_icon=":material/fitness_center:", layout="wide", initial_sidebar_state="expanded")
 user = require_login("app.py")
 inject_theme()
 render_sidebar(user)

@@ -14,22 +14,18 @@ from ui.session_view import render_session_details
 from ui.sidebar import LIVE, PLAN, render_sidebar
 from ui.theme import inject_theme
 
-st.set_page_config(page_title="Overview", page_icon="🏋️", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="Overview", page_icon=":material/fitness_center:", layout="wide", initial_sidebar_state="expanded")
 user = require_login("app.py")
 inject_theme()
 render_sidebar(user)
 s = st.session_state
 
 o = stats.overview(user)
-hour = dt.datetime.now().hour
-greeting = "Good morning" if hour < 12 else "Good afternoon" if hour < 18 else "Good evening"
-
-head, cta = st.columns([3, 1], gap="large", vertical_alignment="bottom")
+head, cta = st.columns([3, 1], gap="large", vertical_alignment="center")
 with head:
-    st.markdown(f'<h1 class="page-title">{greeting}, {user}</h1>', unsafe_allow_html=True)
+    st.markdown('<h1 class="page-title">Overview</h1>', unsafe_allow_html=True)
     st.markdown(
-        f'<p class="page-sub">{o["days_this_week"]} training {"day" if o["days_this_week"] == 1 else "days"} this week. '
-        f'{"Keep the streak going." if o["streak"] else "Today is a good day to start."}</p>',
+        f'<p class="page-sub">{dt.date.today():%A, %d %B} &middot; {o["days_this_week"]} training {"day" if o["days_this_week"] == 1 else "days"} this week</p>',
         unsafe_allow_html=True,
     )
 with cta:

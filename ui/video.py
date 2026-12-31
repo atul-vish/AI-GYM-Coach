@@ -42,9 +42,8 @@ MEDIA_CONSTRAINTS = {
 FRAME_LONG_SIDE = 960
 
 ACCENT = (255, 91, 45)    # cobalt #2D5BFF in BGR
-SUN = (60, 201, 255)      # sunny yellow #FFC93C in BGR
-INK = (61, 33, 20)        # navy #14213D in BGR
-GOOD, OK, LOW = (110, 159, 14), (60, 201, 255), (70, 120, 255)   # form chip colours in BGR
+INK = (26, 23, 23)        # graphite #17171A in BGR
+GOOD, OK, LOW = (61, 128, 21), (6, 119, 217), (38, 38, 220)   # form chip colours in BGR
 WHITE = (255, 255, 255)
 SKELETON_LINKS = [        # MediaPipe pose indices
     (11, 12), (11, 13), (13, 15), (12, 14), (14, 16), (11, 23), (12, 24), (23, 24),
@@ -197,13 +196,13 @@ def _draw(img, result: FrameResult, exercise: str, fps: float, target: int, logg
                 cv2.line(img, pts[a], pts[b], ACCENT, 3, cv2.LINE_AA)
     for p in pts:
         if p:
-            cv2.circle(img, p, 4, SUN, -1, cv2.LINE_AA)
+            cv2.circle(img, p, 4, WHITE, -1, cv2.LINE_AA)
 
     # Top bar: exercise name and fps.
     bar = img.copy()
     cv2.rectangle(bar, (0, 0), (w, 38), INK, -1)
     cv2.addWeighted(bar, 0.55, img, 0.45, 0, img)
-    _text(img, exercise.upper(), (14, 26), 0.65, WHITE, 2)
+    _text(img, exercise, (14, 26), 0.65, WHITE, 1)
     label = f"{fps:4.0f} FPS"
     (tw, _), _ = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, 0.55, 1)
     _text(img, label, (w - tw - 14, 25), 0.55, WHITE, 1)
@@ -215,25 +214,25 @@ def _draw(img, result: FrameResult, exercise: str, fps: float, target: int, logg
     box = img.copy()
     cv2.rectangle(box, (14, h - 150), (14 + 220, h - 90), INK, -1)
     cv2.addWeighted(box, 0.6, img, 0.4, 0, img)
-    _text(img, "SECONDS" if hold else "REPS", (26, h - 130), 0.45, SUN, 1)
+    _text(img, "Seconds" if hold else "Reps", (26, h - 130), 0.45, WHITE, 1)
     _text(img, count + goal, (26, h - 100), 1.0, WHITE, 2)
     if result.form_score is not None:
         f = result.form_score
-        _chip(img, f"FORM {f:.0f}", 14, h - 162, GOOD if f >= 85 else OK if f >= 70 else LOW, WHITE if f >= 85 else INK)
+        _chip(img, f"Form {f:.0f}", 14, h - 162, GOOD if f >= 85 else OK if f >= 70 else LOW, WHITE)
 
     # Status lines under the top bar.
     y = 66
     if error:
         _chip(img, error, 14, y, LOW, WHITE)
     elif not logging:
-        _chip(img, "PRACTICE: press Start session to save sets", 14, y, INK, WHITE, 0.5, 8)
+        _chip(img, "Practice: press Start session to save sets", 14, y, INK, WHITE, 0.5, 8)
 
     if result.feedback:  # coaching cue at the bottom
         (tw, th), _ = cv2.getTextSize(result.feedback, cv2.FONT_HERSHEY_SIMPLEX, 0.9, 2)
         size = 0.9 * min(1.0, (w - 40) / tw)
         (tw, th), _ = cv2.getTextSize(result.feedback, cv2.FONT_HERSHEY_SIMPLEX, size, 2)
         x, y = max(14, (w - tw) // 2), h - 28
-        cv2.rectangle(img, (x - 14, y - th - 12), (x + tw + 14, y + 12), SUN, -1)
+        cv2.rectangle(img, (x - 14, y - th - 12), (x + tw + 14, y + 12), WHITE, -1)
         _text(img, result.feedback, (x, y), size, INK, 2)
 
 
@@ -292,7 +291,7 @@ def render_video() -> None:
         async_processing=True,           # slow analysis drops frames instead of lagging
         desired_playing_state=None,
         video_html_attrs={"autoPlay": True, "playsInline": True, "muted": True, "controls": False,
-                          "style": {"width": "100%", "borderRadius": "22px"}},
+                          "style": {"width": "100%", "borderRadius": "14px"}},
         translations={"start": "Start camera", "stop": "Stop camera", "select_device": "Choose camera",
                       "device_ask_permission": "Allow camera access in your browser, then choose a camera.",
                       "device_not_available": "No camera found. Plug one in or check browser permissions.",

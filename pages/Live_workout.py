@@ -11,7 +11,7 @@ from ui.theme import inject_theme
 from ui.video import render_video
 from ui.voice import render_voice
 
-st.set_page_config(page_title="Live workout", page_icon="🏋️", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="Live workout", page_icon=":material/fitness_center:", layout="wide", initial_sidebar_state="expanded")
 user = require_login("app.py")
 inject_theme()
 render_sidebar(user)

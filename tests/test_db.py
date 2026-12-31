@@ -264,7 +264,6 @@ def test_holds_are_not_added_to_reps():
     assert sessions.user_stats(u)["reps"] == 10
     row = sessions.recent_sessions(u)[0]
     assert (row["reps"], row["seconds"], row["sets"]) == (10, 60, 2)
-    assert stats.reps_by_exercise(u) == {"Squat": 10}
     assert list(stats.active_days(u).values()) == [2]  # sets that day
 
 
@@ -284,3 +283,49 @@ def test_exercise_progress_is_per_exercise():
     assert sessions.exercise_progress(sid, "Squat") == {"amount": 22, "sets": 2}
     assert sessions.exercise_progress(sid, "Plank") == {"amount": 0, "sets": 0}
     assert sessions.exercise_progress(None, "Squat") == {"amount": 0, "sets": 0}
+
+
+# ---------- what to do next, and progress over time ----------
+def test_next_item_is_the_first_unfinished_one():
+    u, today = _user(), dt.date.today()
+    assert plans.next_item(u) is None  # rest day
+    plans.save_plan(u, {today.weekday(): [("Squat", 1, 10), ("Plank", 1, 30)]})
+    assert plans.next_item(u)["exercise"] == "Squat"
+    sid = sessions.start_session(u)
+    sessions.log_set(sid, "Squat", 10, 90)
+    assert plans.next_item(u)["exercise"] == "Plank"
+    sessions.log_set(sid, "Plank", 30, 90)
+    assert plans.next_item(u) is None
+
+
+def _log_on(sid, day, exercise, reps, form):
+    sessions.log_set(sid, exercise, reps, form)
+    at = dt.datetime.combine(day, dt.time(12)).timestamp()
+    with db.transaction() as conn:
+        conn.execute("UPDATE sets SET created_at = ? WHERE id = (SELECT MAX(id) FROM sets)", (at,))
+
+
+def test_weekly_amounts_include_empty_weeks():
+    today = dt.date(2026, 12, 30)  # a Wednesday
+    sid = sessions.start_session(_user())
+    _log_on(sid, dt.date(2026, 12, 14), "Squat", 10, 80)  # Monday, two weeks back
+    _log_on(sid, dt.date(2026, 12, 20), "Squat", 12, 90)  # Sunday of that week
+    _log_on(sid, dt.date(2026, 12, 28), "Squat", 15, 95)
+    _log_on(sid, dt.date(2026, 12, 28), "Plank", 60, 50)  # another exercise
+    _log_on(sid, dt.date(2026, 10, 1), "Squat", 99, 99)   # too old
+    rows = stats.weekly("shin", "Squat", today=today)
+    assert len(rows) == 8 and [r["amount"] for r in rows[:5]] == [0] * 5
+    assert rows[-3:] == [
+        {"week": dt.date(2026, 12, 14), "amount": 22, "form": 85},
+        {"week": dt.date(2026, 12, 21), "amount": 0, "form": None},
+        {"week": dt.date(2026, 12, 28), "amount": 15, "form": 95},
+    ]
+
+
+def test_bests_are_single_sets_not_sums():
+    u = _user()
+    assert stats.bests(u) == {}
+    sid = sessions.start_session(u)
+    for exercise, amount in (("Squat", 10), ("Squat", 14), ("Squat", 12), ("Plank", 45)):
+        sessions.log_set(sid, exercise, amount, 90)
+    assert stats.bests(u) == {"Squat": 14, "Plank": 45}

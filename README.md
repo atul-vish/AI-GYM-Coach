@@ -100,7 +100,7 @@ After login the user lands on **Overview**. The left sidebar is navigation only:
 
 | Menu item | File | What it shows |
 |---|---|---|
-| Overview | `pages/Overview.py` | Today's plan, days trained, streak, totals, this week, 12-week activity grid (sets per day), reps by exercise, full session history |
+| Overview | `pages/Overview.py` | Today's plan, days trained, streak, totals, this week, 12-week activity grid (sets per day), weekly progress and best set per exercise, full session history |
 | Live workout | `pages/Live_workout.py` | Camera, session timer and Start/Pause/End, live stats, session setup, today's plan shortcuts |
 | Workout plan | `pages/Workout_plan.py` | Three editable starter plans and a day-by-day editor |
 | Settings | `pages/Settings.py` | Camera, overlay and voice switches, session defaults, account |

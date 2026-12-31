@@ -1,5 +1,7 @@
 """Practice reps stay out of real sets, and the side panel shows the set in progress."""
+import re
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -87,19 +89,22 @@ def test_side_panel_shows_reps_of_the_set_in_progress():
     assert "4 of 36 reps" in at.markdown[0].value
 
 
-def live_card(sid, exercise, reps, sets):
+def live_card(sid, exercise, reps, sets, in_progress=0, running=True):
     from streamlit.testing.v1 import AppTest
 
-    def app(sid, exercise, reps, sets):
+    def app(sid, exercise, reps, sets, in_progress, running):
+        from types import SimpleNamespace
+
         import streamlit as st
 
         from ui.live_panel import _live_card
 
-        st.session_state.update(sid=sid, running=True, started_at=0.0, elapsed_before=0.0,
-                                exercise=exercise, target_reps=reps, target_sets=sets)
+        st.session_state.update(sid=sid, running=running, started_at=0.0, elapsed_before=0.0,
+                                exercise=exercise, target_reps=reps, target_sets=sets,
+                                cam_proc=SimpleNamespace(set_count=lambda: in_progress))
         _live_card()
 
-    at = AppTest.from_function(app, args=(sid, exercise, reps, sets)).run(timeout=30)
+    at = AppTest.from_function(app, args=(sid, exercise, reps, sets, in_progress, running)).run(timeout=30)
     assert not at.exception
     return at.markdown[0].value
 
@@ -117,3 +122,61 @@ def test_card_says_when_all_sets_are_done():
     for _ in range(3):
         sessions.log_set(sid, "Squat", 12, 90)
     assert "All sets done" in live_card(sid, "Squat", 12, 3)
+
+
+# ---------- rest timer ----------
+def saved_set(seconds_ago):
+    """A session with one squat set, saved this long ago."""
+    sid = sessions.start_session(auth.get_or_create_user("shin"))
+    sessions.log_set(sid, "Squat", 12, 90)
+    with db.transaction() as conn:
+        conn.execute("UPDATE sets SET created_at = ?", (time.time() - seconds_ago,))
+    return sid
+
+
+def test_card_counts_down_the_rest_after_a_set():
+    # The card is drawn a moment after the set is saved, so allow for a slow computer.
+    left = int(re.search(r"Rest (\d+)s", live_card(saved_set(15), "Squat", 12, 3)).group(1))
+    assert 25 <= left <= 30
+
+
+def test_no_rest_when_it_is_over_or_the_sets_are_done():
+    assert "Rest" not in live_card(saved_set(46), "Squat", 12, 3)
+    assert "Rest" not in live_card(saved_set(5), "Squat", 12, 1)
+
+
+def test_rest_ends_when_the_next_set_starts():
+    assert "Rest" not in live_card(saved_set(5), "Squat", 12, 3, in_progress=2)
+
+
+def test_no_rest_while_paused():
+    assert "Rest" not in live_card(saved_set(5), "Squat", 12, 3, running=False)
+
+
+# ---------- switching exercise from the side panel ----------
+@pytest.mark.parametrize("part", ["_card_and_next", "_plan_buttons"])
+def test_picking_a_plan_item_redraws_the_whole_page(part):
+    """The panel parts are fragments. Without a full rerun the camera keeps counting the old exercise."""
+    from streamlit.testing.v1 import AppTest
+
+    sid = sessions.start_session(auth.get_or_create_user("shin"))
+
+    def app(sid, part):
+        from unittest import mock
+
+        import streamlit as st
+
+        from ui import live_panel
+        from ui.state import init_state
+
+        init_state("shin")
+        st.session_state.update(sid=sid, running=True, exercise="Squat", target_reps=12, target_sets=1)
+        live_panel._use_plan_item("Plank", 2, 30, "shin")  # the button's callback, which runs before the fragment
+        with mock.patch.object(st, "rerun") as rerun:
+            getattr(live_panel, part)("shin")
+            getattr(live_panel, part)("shin")
+        st.session_state.reruns = rerun.call_count
+
+    at = AppTest.from_function(app, args=(sid, part)).run(timeout=30)
+    assert not at.exception
+    assert at.session_state["reruns"] == 1  # once, not on every tick

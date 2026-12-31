@@ -240,26 +240,26 @@ self.v += (1 - math.exp(-max(dt, 1e-3) / SMOOTH_TAU)) * (raw - self.v)
 - [x] **Step 4:** Add `test_live_page_opens_with_voice_on_and_off` to `tests/test_pages.py`.
 - [x] **Step 5:** By hand, in Chrome with sound on: press Start session, do 3 squats, hear "1", "2", "3". Turn Voice coach off and hear nothing. Sound cannot be checked by the test suite. Remove "nothing speaks yet" from README. Commit.
 
-### Task 10: Rest timer and next exercise
+### Task 10: Rest timer and next exercise (built 2026-12-31)
 
 **Files:** Modify `ui/live_panel.py`, `plans.py`. Test `tests/test_db.py`, `tests/test_live_count.py`.
 
 **Interfaces:** Consumes Task 3's save-on-switch and Task 5's `exercise_progress`. Produces `plans.next_item(username: str, day: date | None = None) -> dict | None`: the first of today's items that is not done. `REST_SECONDS = 45` in `ui/live_panel.py`.
 
-- [ ] **Step 1:** Failing tests: `next_item` returns the second item once the first is done, and `None` when all are done or it is a rest day; the live card shows `"Rest 30s"` 15 s after a set was saved and no rest text after 45 s or once all sets are done.
-- [ ] **Step 2:** Implement. Rest is worked out from the newest set's `created_at`, so there is nothing new to store. Counting continues during rest, so starting early loses nothing.
-- [ ] **Step 3:** Enable today's plan buttons during a session. Once all sets are done and `next_item` exists, show a primary button "Next: <exercise>" that calls `_use_plan_item`.
-- [ ] **Step 4:** Run `pytest -q`. Commit.
+- [x] **Step 1:** Failing tests: `next_item` returns the second item once the first is done, and `None` when all are done or it is a rest day; the live card shows `"Rest 30s"` 15 s after a set was saved and no rest text after 45 s or once all sets are done.
+- [x] **Step 2:** Implement. Rest is worked out from the newest set's `created_at`, so there is nothing new to store. Counting continues during rest, so starting early loses nothing.
+- [x] **Step 3:** Enable today's plan buttons during a session. Once all sets are done and `next_item` exists, show a primary button "Next: <exercise>" that calls `_use_plan_item`.
+- [x] **Step 4:** Run `pytest -q`. Commit.
 
-### Task 11: Show progress over time
+### Task 11: Show progress over time (built 2026-12-31)
 
 **Files:** Modify `stats.py`, `pages/Overview.py`. Test `tests/test_db.py`.
 
 **Interfaces:** `stats.weekly(username: str, exercise: str, weeks: int = 8, today: date | None = None) -> list[dict]` with `week` (that Monday), `amount`, `form` (`None` if untrained), oldest first, including empty weeks. `stats.bests(username: str) -> dict[str, int]`: largest single set per exercise.
 
-- [ ] **Step 1:** Failing tests: two weeks of squats with an empty week between give the right three rows at the end; `bests` returns the largest set, not the sum.
-- [ ] **Step 2:** Implement. On Overview, replace the all-time bar chart with an exercise picker, a weekly bar chart labelled with `sessions.unit()`, and a "Best set" line. Keep the current empty-state text.
-- [ ] **Step 3:** Run `pytest -q`. Commit.
+- [x] **Step 1:** Failing tests: two weeks of squats with an empty week between give the right three rows at the end; `bests` returns the largest set, not the sum.
+- [x] **Step 2:** Implement. On Overview, replace the all-time bar chart with an exercise picker, a weekly bar chart labelled with `sessions.unit()`, and a "Best set" line. Keep the current empty-state text.
+- [x] **Step 3:** Run `pytest -q`. Commit.
 
 ---
 

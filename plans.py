@@ -152,6 +152,11 @@ def today_progress(username: str, day: dt.date | None = None) -> list[dict]:
     return out
 
 
+def next_item(username: str, day: dt.date | None = None) -> dict | None:
+    """The first of today's planned exercises that is not done, or None (all done, or a rest day)."""
+    return next((it for it in today_progress(username, day) if not it["done"]), None)
+
+
 def week_strip(username: str, today: dt.date | None = None) -> list[dict]:
     """Monday to Sunday of the current week: date, planned exercise count, trained flag."""
     today = today or dt.date.today()

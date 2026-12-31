@@ -50,10 +50,25 @@ def overview(username: str) -> dict:
     }
 
 
-def reps_by_exercise(username: str) -> dict[str, int]:
-    """All-time reps per exercise. Holds are left out, because they are measured in seconds."""
+def weekly(username: str, exercise: str, weeks: int = 8, today: dt.date | None = None) -> list[dict]:
+    """Reps (or seconds) and average form per week, oldest first. `week` is the Monday; form is None if untrained."""
+    today = today or dt.date.today()
+    this_monday = today - dt.timedelta(days=today.weekday())
+    by_week: dict[dt.date, list[dict]] = {this_monday - dt.timedelta(weeks=i): [] for i in reversed(range(weeks))}
+    for s in sessions.user_sets(username):
+        day = dt.date.fromtimestamp(s["created_at"])
+        monday = day - dt.timedelta(days=day.weekday())
+        if s["exercise"] == exercise and monday in by_week:
+            by_week[monday].append(s)
+    return [
+        {"week": monday, "amount": sum(s["reps"] for s in sets), "form": sessions.add_up(sets)["avg_form"] if sets else None}
+        for monday, sets in by_week.items()
+    ]
+
+
+def bests(username: str) -> dict[str, int]:
+    """Largest single set of each exercise (seconds for holds)."""
     out: dict[str, int] = {}
     for s in sessions.user_sets(username):
-        if sessions.unit(s["exercise"]) == "reps":
-            out[s["exercise"]] = out.get(s["exercise"], 0) + s["reps"]
+        out[s["exercise"]] = max(out.get(s["exercise"], 0), s["reps"])
     return out

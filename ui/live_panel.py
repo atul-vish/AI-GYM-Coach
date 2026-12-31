@@ -1,4 +1,7 @@
 """Live workout controls: timer card, Start/Pause/End, live stats, session setup, today's plan shortcuts."""
+import math
+import time
+
 import streamlit as st
 
 import plans
@@ -7,9 +10,17 @@ from ui.components import compact, fmt_duration, tiles
 from ui.controls import render_target_controls
 from ui.state import elapsed, end, pause, save_prefs, start
 
+REST_SECONDS = 45
 
-def _live_card() -> None:
-    """Status chip, timer and progress. Runs as a fragment so only this card ticks every second."""
+
+def _rest_left(sid: int | None) -> int:
+    """Seconds of rest left after the newest saved set."""
+    sets = sessions.session_sets(sid) if sid is not None else []
+    return max(0, math.ceil(sets[-1]["created_at"] + REST_SECONDS - time.time())) if sets else 0
+
+
+def _live_card() -> bool:
+    """Status chip, timer and progress. Returns True once all sets of this exercise are done."""
     s = st.session_state
     if s.running:
         status, cls = "Live", "live"
@@ -20,9 +31,12 @@ def _live_card() -> None:
     t = sessions.exercise_progress(s.sid, s.exercise)
     goal = max(s.target_reps * s.target_sets, 1)
     proc = s.get("cam_proc")
-    done = t["amount"] + (proc.set_count() if proc and s.sid is not None else 0)  # saved sets + the one in progress
+    in_progress = proc.set_count() if proc and s.sid is not None else 0
+    done = t["amount"] + in_progress
     pct = min(100, round(100 * done / goal))
-    set_label = "All sets done" if t["sets"] >= s.target_sets else f"Set {t['sets'] + 1} of {s.target_sets}"
+    all_done = t["sets"] >= s.target_sets
+    set_label = "All sets done" if all_done else f"Set {t['sets'] + 1} of {s.target_sets}"
+    rest = _rest_left(s.sid) if s.running and not all_done and not in_progress else 0  # counting goes on while resting
     st.markdown(
         compact(
             f"""
@@ -31,6 +45,7 @@ def _live_card() -> None:
                 <span class="sb-set">{set_label}</span></div>
               <div class="sb-timer">{fmt_duration(elapsed())}</div>
               <div class="sb-exercise">{s.exercise}</div>
+              {f'<div class="sb-rest">Rest {rest}s</div>' if rest else ""}
               <div class="sb-bar"><span style="width:{pct}%"></span></div>
               <div class="sb-bar-note">{done} of {goal} {sessions.unit(s.exercise)}</div>
             </div>
@@ -38,6 +53,15 @@ def _live_card() -> None:
         ),
         unsafe_allow_html=True,
     )
+    return all_done
+
+
+def _card_and_next(user: str) -> None:
+    """The card, then a shortcut to the next planned exercise. A fragment, so it ticks and the button appears by itself."""
+    _redraw_page_if_picked()
+    if _live_card() and st.session_state.sid is not None and (it := plans.next_item(user)):
+        st.button(f'Next: {it["exercise"]}', type="primary", icon=":material/skip_next:", key="btn_next",
+                  on_click=_use_plan_item, args=(it["exercise"], it["target_sets"], it["target_reps"], user))
 
 
 def _live_stats() -> None:
@@ -61,12 +85,32 @@ def _use_plan_item(exercise: str, sets: int, reps: int, user: str) -> None:
     s = st.session_state
     s.exercise, s.target_sets, s.target_reps = exercise, sets, reps
     save_prefs(user)
+    s.plan_picked = True
+
+
+def _redraw_page_if_picked() -> None:
+    """A click in a fragment redraws only that fragment, but the camera gets its exercise from the whole page."""
+    if st.session_state.pop("plan_picked", False):
+        st.rerun()
+
+
+def _plan_buttons(user: str) -> None:
+    """Today's plan. A fragment, so the set counts follow the camera."""
+    _redraw_page_if_picked()
+    for i, it in enumerate(plans.today_progress(user)):
+        tick = ":material/check_circle:" if it["done"] else ":material/play_circle:"
+        st.button(
+            f'{it["exercise"]}  {it["target_sets"]} x {it["target_reps"]}{"s" if sessions.unit(it["exercise"]) == "sec" else ""}  ({it["done_sets"]}/{it["target_sets"]} sets)',
+            key=f"plan_pick_{i}", icon=tick,
+            on_click=_use_plan_item, args=(it["exercise"], it["target_sets"], it["target_reps"], user),
+            help="Loads this exercise into the session setup.",
+        )
 
 
 def render_live_panel(user: str) -> None:
     s = st.session_state
     with st.container(key="live_panel"):
-        st.fragment(_live_card, run_every=1 if s.running else None)()
+        st.fragment(_card_and_next, run_every=1 if s.running else None)(user)
 
         if s.sid is None:
             st.button("Start session", type="primary", icon=":material/play_arrow:", key="btn_start", on_click=start, args=(user,))
@@ -83,17 +127,9 @@ def render_live_panel(user: str) -> None:
         st.markdown('<p class="sb-label">Live stats</p>', unsafe_allow_html=True)
         st.fragment(_live_stats, run_every=1.5 if s.running else None)()
 
-        todays = plans.today_progress(user)
-        if todays:
+        if plans.today_progress(user):
             st.markdown("<p class=\"sb-label\">Today's plan</p>", unsafe_allow_html=True)
-            for i, it in enumerate(todays):
-                tick = ":material/check_circle:" if it["done"] else ":material/play_circle:"
-                st.button(
-                    f'{it["exercise"]}  {it["target_sets"]} x {it["target_reps"]}{"s" if sessions.unit(it["exercise"]) == "sec" else ""}  ({it["done_sets"]}/{it["target_sets"]} sets)',
-                    key=f"plan_pick_{i}", icon=tick, disabled=s.sid is not None,
-                    on_click=_use_plan_item, args=(it["exercise"], it["target_sets"], it["target_reps"], user),
-                    help="Loads this exercise into the session setup." if s.sid is None else "End the current session to switch exercise.",
-                )
+            st.fragment(_plan_buttons, run_every=2 if s.running else None)(user)
 
         with st.expander("Session setup", expanded=False, icon=":material/tune:"):
             render_target_controls(user)

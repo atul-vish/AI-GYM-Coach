@@ -38,6 +38,7 @@
 .sb-set { font-family: var(--mono); font-size: 11px; letter-spacing: .06em; opacity: .75; }
 .sb-timer { margin: 10px 0 2px; font-family: var(--display); font-weight: 900; font-size: 3.4rem; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
 .sb-exercise { font-size: 14px; font-weight: 600; opacity: .9; }
+.sb-rest { margin-top: 8px; font-family: var(--display); font-weight: 900; font-size: 2.2rem; line-height: 1; color: #FFC93C; font-variant-numeric: tabular-nums; }
 .sb-bar { margin-top: 12px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.18); overflow: hidden; }
 .sb-live.idle .sb-bar { background: rgba(20,33,61,.12); }
 .sb-bar span { display: block; height: 100%; border-radius: 3px; background: #FFC93C; transition: width .4s; }
@@ -126,7 +127,7 @@
 .sb-tiles.cols-6 .sb-tile strong { font-size: 2.3rem; }
 .sb-tiles.cols-7 .sb-tile strong { font-size: 2rem; }
 .ov-section { margin-top: 26px; }
-.st-key-ov_chart { padding: 6px 8px; }
+.st-key-ov_chart { padding: 6px 8px 22px; }  /* Streamlit pulls the last line 16px past the bottom */
 .ov-card { padding: 18px 20px; margin-bottom: 14px; background: #fff; border: 1px solid var(--line); border-radius: 20px; }
 .ov-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 12px; flex-wrap: wrap; }
 .ov-head h3 { margin: 0; font-family: var(--display); font-weight: 900; text-transform: uppercase; font-size: 1.5rem; line-height: 1; color: var(--ink); }

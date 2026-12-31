@@ -1,4 +1,5 @@
 """Every page opens, and the setup chosen on one page is still there on the next. The camera is stubbed."""
+import datetime as dt
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,6 +13,7 @@ from streamlit.testing.v1 import AppTest  # noqa: E402
 
 import auth  # noqa: E402
 import db  # noqa: E402
+import plans  # noqa: E402
 import prefs  # noqa: E402
 import sessions  # noqa: E402
 from ui import video  # noqa: E402
@@ -85,3 +87,42 @@ def test_live_page_opens_with_a_camera_and_voice(monkeypatch, voice):
     auth.get_or_create_user("shin")
     prefs.save("shin", voice_on=voice)
     assert not open_page("Live_workout").exception
+
+
+def test_next_exercise_is_offered_when_all_sets_are_done():
+    user = auth.get_or_create_user("shin")
+    plans.save_plan(user, {dt.date.today().weekday(): [("Squat", 1, 12), ("Plank", 2, 30)]})
+    prefs.save(user, exercise="Squat", target_reps=12, target_sets=1)
+    at = open_page("Live_workout")
+    at.button(key="btn_start").click().run()
+    assert not [b for b in at.button if b.key == "btn_next"]
+    sessions.log_set(at.session_state["sid"], "Squat", 12, 90)
+    at.run()
+    assert at.button(key="btn_next").label == "Next: Plank"
+    at.button(key="btn_next").click().run()
+    assert not at.exception
+    s = at.session_state
+    assert (s["exercise"], s["target_reps"], s["target_sets"]) == ("Plank", 30, 2)
+    assert not [b for b in at.button if b.key == "btn_next"]
+
+
+def test_plan_buttons_work_during_a_session():
+    user = auth.get_or_create_user("shin")
+    plans.save_plan(user, {dt.date.today().weekday(): [("Squat", 1, 12), ("Plank", 2, 30)]})
+    at = open_page("Live_workout")
+    at.button(key="btn_start").click().run()
+    at.button(key="plan_pick_1").click().run()
+    assert not at.exception and at.session_state["exercise"] == "Plank"
+
+
+def test_overview_shows_weekly_progress_and_best_set():
+    user = auth.get_or_create_user("shin")
+    sid = sessions.start_session(user)
+    sessions.log_set(sid, "Squat", 10, 90)
+    sessions.log_set(sid, "Plank", 40, 90)
+    at = open_page("Overview")
+    assert at.selectbox(key="ov_exercise").options == ["Squat", "Plank"]
+    assert "10 reps" in " ".join(m.value for m in at.markdown)
+    at.selectbox(key="ov_exercise").set_value("Plank").run()
+    assert not at.exception
+    assert "Best set <b>40 sec</b>" in " ".join(m.value for m in at.markdown)

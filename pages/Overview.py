@@ -69,11 +69,22 @@ with c:
     st.markdown(heatmap_card(o["by_day"]), unsafe_allow_html=True)
 with d:
     with st.container(border=True, key="ov_chart"):
-        st.markdown('<div class="ov-head"><h3>Reps by exercise</h3><span>All time</span></div>', unsafe_allow_html=True)
-        by_ex = stats.reps_by_exercise(user)
-        if by_ex:
-            chart = pd.DataFrame({"Exercise": list(by_ex), "Reps": list(by_ex.values())})
-            st.bar_chart(chart, x="Exercise", y="Reps", color="#2D5BFF", height=200)
+        st.markdown('<div class="ov-head"><h3>Weekly progress</h3><span>Last 8 weeks</span></div>', unsafe_allow_html=True)
+        bests = stats.bests(user)
+        if bests:
+            done = list(bests)
+            picked = st.selectbox("Exercise", done, index=done.index(s.exercise) if s.exercise in done else 0, key="ov_exercise")
+            rows = stats.weekly(user, picked)
+            unit = {"reps": "Reps", "sec": "Seconds"}[sessions.unit(picked)]
+            weeks = [f'{r["week"]:%d %b}' for r in rows]
+            chart = pd.DataFrame({"Week of": pd.Categorical(weeks, categories=weeks, ordered=True), unit: [r["amount"] for r in rows]})
+            st.bar_chart(chart, x="Week of", y=unit, color="#2D5BFF", height=200)
+            form = rows[-1]["form"]
+            st.markdown(
+                f'<p class="sb-empty">Best set <b>{sessions.amount_label(picked, bests[picked])}</b>'
+                f'{f" &middot; form this week <b>{form:.0f}%</b>" if form is not None else ""}</p>',
+                unsafe_allow_html=True,
+            )
         else:
             st.markdown('<p class="sb-empty">Your totals per exercise show up after your first set. Holds are shown as hold time.</p>', unsafe_allow_html=True)
 

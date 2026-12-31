@@ -1,0 +1,286 @@
+"""Run with:  pytest -q   (from the project folder)"""
+import sqlite3
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import auth  # noqa: E402
+import db  # noqa: E402
+import prefs  # noqa: E402
+import sessions  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def fresh_db(tmp_path):
+    db.configure(tmp_path / "test.db")
+    yield
+
+
+def test_migrations_apply_and_are_idempotent():
+    assert db.init_db() == db.SCHEMA_VERSION
+    assert db.init_db() == db.SCHEMA_VERSION
+    tables = {r["name"] for r in db.query("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert {"users", "sessions", "sets", "user_settings"} <= tables
+
+
+def test_connection_pragmas():
+    conn = db.connect()
+    try:
+        assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    finally:
+        conn.close()
+
+
+def test_usernames_are_unique_ignoring_case():
+    assert auth.get_or_create_user("Princekh") == "Princekh"
+    assert auth.get_or_create_user("princekh") == "Princekh"  # same person, stored spelling returned
+    assert db.query("SELECT COUNT(*) AS n FROM users")[0]["n"] == 1
+
+
+def test_bad_values_are_rejected():
+    auth.get_or_create_user("alice")
+    sid = sessions.start_session("alice")
+    with pytest.raises(sqlite3.IntegrityError):
+        with db.transaction() as conn:
+            conn.execute("INSERT INTO sets VALUES (NULL, ?, 'Squat', 0, 90, ?)", (sid, time.time()))  # reps = 0
+    with pytest.raises(sqlite3.IntegrityError):
+        with db.transaction() as conn:
+            conn.execute("INSERT INTO users VALUES ('ab', 0, 0)")  # name too short
+    with pytest.raises(sqlite3.IntegrityError):
+        sessions.start_session("nobody")  # unknown user
+
+
+def test_log_set_clamps_form_and_totals():
+    auth.get_or_create_user("alice")
+    sid = sessions.start_session("alice")
+    sessions.log_set(sid, "Squat", 10, 120)  # clamped to 100
+    sessions.log_set(sid, "Squat", 10, 80)
+    t = sessions.totals(sid)
+    assert (t["reps"], t["sets"], round(t["avg_form"])) == (20, 2, 90)
+    assert round(t["kcal"], 1) == 6.4
+    assert sessions.exercise_breakdown(sid)[0]["reps"] == 20
+
+
+def test_end_session_only_once():
+    auth.get_or_create_user("alice")
+    sid = sessions.start_session("alice")
+    sessions.end_session(sid, 60)
+    sessions.end_session(sid, 999)  # ignored, already done
+    assert sessions.get_session(sid)["duration_s"] == 60
+
+
+def test_abandon_stale_closes_old_sessions_only():
+    auth.get_or_create_user("alice")
+    old, fresh = sessions.start_session("alice"), sessions.start_session("alice")
+    sessions.log_set(old, "Squat", 5, 90)
+    with db.transaction() as conn:
+        conn.execute("UPDATE sessions SET started_at = ?, status = 'active' WHERE id = ?", (time.time() - 20 * 3600, old))
+    assert sessions.abandon_stale("alice") == 1
+    assert sessions.get_session(old)["status"] == "abandoned"
+    assert sessions.get_session(fresh)["status"] == "active"
+
+
+def test_deleting_a_user_removes_their_data():
+    auth.get_or_create_user("alice")
+    sid = sessions.start_session("alice")
+    sessions.log_set(sid, "Squat", 5, 90)
+    prefs.save("alice", exercise="High knees")
+    with db.transaction() as conn:
+        conn.execute("DELETE FROM users WHERE username = 'alice'")
+    for table in ("sessions", "sets", "user_settings"):
+        assert db.query(f"SELECT COUNT(*) AS n FROM {table}")[0]["n"] == 0
+
+
+def test_prefs_roundtrip_and_defaults():
+    auth.get_or_create_user("alice")
+    assert prefs.load("alice") == prefs.DEFAULTS
+    prefs.save("alice", exercise="Jumping jacks", target_reps=20, camera_on=False)
+    prefs.save("alice", target_sets=5)  # partial update keeps the rest
+    got = prefs.load("alice")
+    assert got["exercise"] == "Jumping jacks" and got["target_reps"] == 20 and got["target_sets"] == 5
+    assert got["camera_on"] is False and got["voice_on"] is True
+
+
+def test_recent_sessions_and_stats():
+    auth.get_or_create_user("alice")
+    a = sessions.start_session("alice")
+    sessions.log_set(a, "Squat", 12, 95)
+    sessions.end_session(a, 100)
+    stats = sessions.user_stats("alice")
+    assert stats["sessions"] == 1 and stats["reps"] == 12 and stats["streak"] == 1
+    rows = sessions.recent_sessions("alice")
+    assert rows[0]["reps"] == 12 and rows[0]["sets"] == 1
+
+
+# ---------- plans and overview stats ----------
+import datetime as dt  # noqa: E402
+
+import plans  # noqa: E402
+import stats  # noqa: E402
+
+
+def _user(name="shin"):
+    return auth.get_or_create_user(name)
+
+
+def test_plan_table_exists_and_starters_are_valid():
+    db.init_db()
+    assert "plan_items" in {r["name"] for r in db.query("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    for starter in plans.STARTERS.values():
+        for items in starter["days"].values():
+            assert all(ex in sessions.EXERCISES for ex, _, _ in items)
+
+
+def test_apply_starter_replaces_plan_and_cleans_bad_rows():
+    u = _user()
+    plans.apply_starter(u, "Beginner full body")
+    p = plans.get_plan(u)
+    assert [len(p[i]) for i in range(7)] == [3, 0, 3, 0, 3, 0, 0]
+    plans.save_plan(u, {1: [("Squat", 99, 0), ("Nonsense", 3, 10)]})
+    p = plans.get_plan(u)
+    assert len(p[1]) == 1 and p[1][0]["target_sets"] == 20 and p[1][0]["target_reps"] == 1
+    assert plans.has_plan(u) and not plans.get_plan(u)[0]
+    plans.clear_plan(u)
+    assert not plans.has_plan(u)
+
+
+def test_plan_is_deleted_with_user():
+    u = _user()
+    plans.apply_starter(u, "Advanced full body")
+    with db.transaction() as conn:
+        conn.execute("DELETE FROM users WHERE username = ?", (u,))
+    assert db.query("SELECT COUNT(*) AS n FROM plan_items")[0]["n"] == 0
+
+
+def test_today_progress_counts_logged_sets():
+    u = _user()
+    today = dt.date.today()
+    plans.save_plan(u, {today.weekday(): [("Squat", 3, 10), ("High knees", 2, 20)]})
+    sid = sessions.start_session(u)
+    sessions.log_set(sid, "Squat", 10, 90)
+    sessions.log_set(sid, "Squat", 10, 92)
+    sessions.log_set(sid, "Squat", 10, 94)
+    sessions.log_set(sid, "High knees", 20, 80)
+    prog = plans.today_progress(u)
+    assert [(p["exercise"], p["done_sets"], p["done"]) for p in prog] == [("Squat", 3, True), ("High knees", 1, False)]
+    strip = plans.week_strip(u)
+    assert len(strip) == 7 and sum(d["today"] for d in strip) == 1
+    assert next(d for d in strip if d["today"])["trained"]
+
+
+def test_streak_and_overview():
+    d = dt.date(2026, 12, 20)
+    days = {d: 5, d - dt.timedelta(days=1): 5, d - dt.timedelta(days=3): 5}
+    assert stats.streak(days, d) == 2
+    assert stats.streak(days, d + dt.timedelta(days=1)) == 2   # trained yesterday: still alive
+    assert stats.streak(days, d + dt.timedelta(days=2)) == 0
+    u = _user()
+    o = stats.overview(u)
+    assert o["days_trained"] == 0 and o["avg_form"] is None and o["streak"] == 0
+    sid = sessions.start_session(u)
+    sessions.log_set(sid, "Squat", 10, 80)
+    sessions.log_set(sid, "Squat", 10, 100)
+    sessions.end_session(sid, 60)
+    o = stats.overview(u)
+    assert o["days_trained"] == 1 and o["reps"] == 20 and o["avg_form"] == 90 and o["sessions"] == 1 and o["streak"] == 1
+
+
+# ---------- exercise library and level plans ----------
+def test_exercise_library_is_complete():
+    assert len(sessions.EXERCISES) == 15
+    assert {i["group"] for i in sessions.EXERCISE_INFO.values()} == set(sessions.GROUPS)
+    for name, info in sessions.EXERCISE_INFO.items():
+        assert info["unit"] in ("reps", "sec") and info["kcal"] > 0 and info["tip"]
+        lo, hi, step = sessions.amount_range(name)
+        assert lo <= info["default"] <= hi, name
+    assert sessions.unit("Plank") == "sec" and sessions.unit("Squat") == "reps"
+    assert sessions.amount_label("Plank", 30) == "30 sec" and sessions.amount_label("Squat", 12) == "12 reps"
+
+
+def test_every_level_has_two_valid_plans():
+    assert list(plans.LEVELS) == ["Beginner", "Intermediate", "Advanced"]
+    for level in plans.LEVELS:
+        assert len(plans.starters_for(level)) == 2
+    for name, info in plans.STARTERS.items():
+        for weekday, items in info["days"].items():
+            assert 0 <= weekday <= 6 and items, name
+            for ex, sets, amount in items:
+                assert ex in sessions.EXERCISES, (name, ex)
+                lo, hi, step = sessions.amount_range(ex)
+                assert 1 <= sets <= 8 and lo <= amount <= hi and amount % step == 0, (name, ex, amount)
+
+
+def test_levels_get_harder():
+    def moves(name):
+        return sum(len(items) for items in plans.STARTERS[name]["days"].values())
+    assert moves("Beginner full body") < moves("Intermediate full body") < moves("Advanced full body")
+    assert moves("Beginner cardio and core") < moves("Intermediate cardio and core") < moves("Advanced HIIT and core")
+
+
+def test_migration_v4_renames_overhead_press():
+    u = _user("legacy")
+    with db.transaction() as conn:
+        conn.execute("INSERT INTO plan_items (username, weekday, position, exercise, target_sets, target_reps) VALUES (?, 0, 0, 'Overhead press', 3, 10)", (u,))
+        conn.execute("INSERT INTO user_settings (username, exercise, updated_at) VALUES (?, 'Overhead press', 0)", (u,))
+        conn.execute("PRAGMA user_version = 3")
+    db.configure(db.DB_PATH)  # force the migrations to run again from version 3
+    db.init_db()
+    assert db.query("SELECT exercise FROM plan_items")[0]["exercise"] == "Pike push-up"
+    assert db.query("SELECT exercise FROM user_settings")[0]["exercise"] == "Pike push-up"
+
+
+# ---------- sessions left open ----------
+def test_starting_again_closes_the_old_session():
+    u, other = _user(), _user("alice")
+    theirs = sessions.start_session(other)
+    old = sessions.start_session(u)
+    new = sessions.start_session(u)
+    assert [sessions.get_session(i)["status"] for i in (old, new, theirs)] == ["abandoned", "active", "active"]
+    sessions.log_set(old, "Squat", 5, 90)  # a second tab still on the old session loses nothing
+    assert len(sessions.session_sets(old)) == 1
+
+
+def test_empty_sessions_are_not_counted():
+    u = _user()
+    sessions.end_session(sessions.start_session(u), 60)
+    assert stats.overview(u)["sessions"] == 0 and sessions.user_stats(u)["sessions"] == 0
+
+
+# ---------- reps and hold time are separate ----------
+def test_holds_are_not_added_to_reps():
+    u = _user()
+    sid = sessions.start_session(u)
+    sessions.log_set(sid, "Plank", 60, 90)
+    sessions.log_set(sid, "Squat", 10, 50)
+    sessions.end_session(sid, 60)
+    for got in (sessions.totals(sid), stats.overview(u)):
+        assert (got["reps"], got["seconds"], got["avg_form"]) == (10, 60, 70)
+        assert round(got["kcal"], 1) == 7.4  # 60 s x 0.07 + 10 x 0.32
+    assert sessions.user_stats(u)["reps"] == 10
+    row = sessions.recent_sessions(u)[0]
+    assert (row["reps"], row["seconds"], row["sets"]) == (10, 60, 2)
+    assert stats.reps_by_exercise(u) == {"Squat": 10}
+    assert list(stats.active_days(u).values()) == [2]  # sets that day
+
+
+def test_hold_only_session_still_counts():
+    u = _user()
+    sid = sessions.start_session(u)
+    sessions.log_set(sid, "Plank", 30, 80)
+    sessions.end_session(sid, 40)
+    o = stats.overview(u)
+    assert (o["reps"], o["seconds"], o["avg_form"], o["days_trained"], o["streak"]) == (0, 30, 80, 1, 1)
+
+
+def test_exercise_progress_is_per_exercise():
+    sid = sessions.start_session(_user())
+    sessions.log_set(sid, "Squat", 12, 90)
+    sessions.log_set(sid, "Squat", 10, 90)
+    assert sessions.exercise_progress(sid, "Squat") == {"amount": 22, "sets": 2}
+    assert sessions.exercise_progress(sid, "Plank") == {"amount": 0, "sets": 0}
+    assert sessions.exercise_progress(None, "Squat") == {"amount": 0, "sets": 0}

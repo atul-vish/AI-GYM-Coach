@@ -1,0 +1,12 @@
+data/
+__pycache__/
+.pytest_cache/
+*.db
+*.db-wal
+*.db-shm
+
+models/*.task
+models/*.part
+
+.venv/
+.streamlit/secrets.toml

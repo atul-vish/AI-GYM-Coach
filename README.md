@@ -1,1 +1,121 @@
-# AI-GYM-Coach
+# AI Gym Trainer: Streamlit login, sidebar and sessions
+
+```
+pip install -r requirements.txt
+streamlit run app.py
+```
+Needs Streamlit 1.51 or newer. To run the tests: `pip install -r requirements-dev.txt`, then `pytest -q`.
+
+## Files
+
+| File | What it does |
+|---|---|
+| `app.py` | Entry point. Shows the login, saves the user, opens `WORKOUT_PAGE`. |
+| `db.py` | SQLite setup: connection (WAL, foreign keys), versioned migrations, `query()` and `transaction()`. |
+| `auth.py` | Name validation, find-or-create user, `require_login()` guard. |
+| `sessions.py` | `start_session`, `log_set`, `end_session`, plus totals, history, streak and cleanup of abandoned sessions. |
+| `prefs.py` | Remembers each user's sidebar setup (exercise, targets, switches). |
+| `scripts/db_tool.py` | Command line helper: `init`, `status`, `backup`, `seed`, `reset`. |
+| `tests/` | Tests for the database, rep counting, camera thread and pages (`pytest -q`). |
+| `ui/login_ui.py`, `ui/login_stage.html` | Login screen: animated 3D stage + native Streamlit form. |
+| `ui/sidebar.py` | The sidebar: user card, navigation, live session card with timer, Start / Pause / End, live stats, setup, recent sessions, log out. |
+| `ui/session_view.py` | Session details: summary tiles, per-exercise table, reps-per-set chart, set log. |
+| `ui/components.py` | Small HTML helpers (stat tiles, duration and date formatting). |
+| `ui/theme.py`, `ui/styles.css`, `ui/sidebar.css` | Apricot Cobalt theme. |
+| `.streamlit/config.toml` | Theme colors, hides Streamlit's default page list. |
+
+## Wiring your camera code
+
+On every signed-in page:
+
+```python
+user = require_login("app.py")
+inject_theme()
+render_sidebar(user)
+```
+
+Settings from the sidebar are in `st.session_state`: `exercise`, `target_reps`, `target_sets`, `camera_on`, `voice_on`, `overlay_on`, and `sid` (the active session id, or `None`).
+
+When your pipeline finishes a set, log it and the sidebar and details update:
+
+```python
+sessions.log_set(st.session_state["sid"], exercise, reps=12, avg_form=93.5)
+```
+
+For sample data, run `python scripts/db_tool.py seed`. Calories are a rough per-rep estimate (`KCAL_PER_REP` in `sessions.py`).
+
+## Database
+
+One SQLite file, `data/gym.db`, created automatically on first run. Tables: `users`, `sessions`, `sets`, `user_settings`.
+
+- Usernames are unique ignoring upper/lower case. Deleting a user deletes their sessions, sets and settings.
+- Values are checked by the database itself (reps above 0, form 0 to 100, valid status).
+- WAL mode and a busy timeout, so Streamlit's many reruns and several browser tabs do not lock each other out.
+- Sessions left open by a closed tab are marked `abandoned` at the next login (after 12 hours).
+- Change the schema by appending a new script to `MIGRATIONS` in `db.py`. It runs once, automatically. Never edit an old one.
+- Move the file with the `GYM_DB_PATH` environment variable, for example to a mounted volume when you deploy.
+
+```
+python scripts/db_tool.py status    # health check and row counts
+python scripts/db_tool.py backup    # safe copy into data/backups/
+python scripts/db_tool.py seed      # demo_user with a week of sample sessions
+python scripts/db_tool.py reset --yes
+```
+
+If you ran the earlier version of this project, delete the old `data/gym.db` once. It was created without the new checks.
+Streamlit Community Cloud wipes local files on restart, so use a host with a persistent disk (or back up regularly) for real data.
+
+
+## Live camera, rep counting and form score
+
+The Live workout page streams the camera through Python (streamlit-webrtc). Every frame goes through `analysis.py`:
+MediaPipe finds 33 body points, the exercise's rule counts reps (or times a hold), and a form score from 0 to 100 is
+worked out for each rep. The overlay shows the skeleton, the rep counter, the form score and a coaching cue.
+
+- **Sets save themselves.** While a session is running, a set is saved when it reaches the target (reps, or seconds for
+  Plank and Wall sit). If you press End early, the unfinished set is saved too. Without a running session the camera is in
+  practice mode: it counts, but saves nothing.
+- **First run needs the pose model** (about 6 MB, one time). Press *Download pose model* on the Live workout page, or run
+  `python scripts/get_model.py`. If the download is blocked, save
+  `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task`
+  as `models/pose_landmarker_lite.task`. Older MediaPipe versions with `mp.solutions` need no download.
+- **If reps are not counted:** start the app with `GYM_REP_LOG=1` (PowerShell: `$env:GYM_REP_LOG=1; streamlit run app.py`),
+  train, then run `python scripts/replay_log.py`. The log in `data/debug/` holds body point numbers only, no video.
+- **What counts:** sit-ups and glute bridges need you lying down, chair dips and pike push-ups need your hands planted,
+  and a plank needs your shoulders up off the floor. If a needed body part is out of view, the app names it.
+- **Camera position:** whole body in view, 2 to 3 metres back. Side-on for squat, lunge, glute bridge, wall sit, push-up,
+  pike push-up, chair dips, sit-up, plank and mountain climbers. Facing the camera for the rest.
+- **Tuning:** all thresholds (angles for rest and effort, depth, posture limits) are in `analysis.py`, one engine per
+  exercise in `_make_engine`. If a rep is missed or counted too easily, change the numbers there. `pytest -q` replays
+  simulated movement for every exercise, so you can check a change did not break another exercise.
+- **Phones need HTTPS.** Browsers block the camera on plain http, except on localhost.
+- **Hosting:** the STUN server in `RTC_CONFIG` (`ui/video.py`) is enough for most networks. If video connects locally but
+  not once deployed, add a TURN server there.
+- Install: `pip install -r requirements.txt`.
+- **Voice coach:** while the camera runs, the browser speaks rep numbers, hold time, form cues and "Set done". Turn it off with Voice coach in Settings. The sound comes from the device running the browser.
+
+## Pages and navigation
+
+After login the user lands on **Overview**. The left sidebar is navigation only:
+
+| Menu item | File | What it shows |
+|---|---|---|
+| Overview | `pages/Overview.py` | Today's plan, days trained, streak, totals, this week, 12-week activity grid (sets per day), reps by exercise, full session history |
+| Live workout | `pages/Live_workout.py` | Camera, session timer and Start/Pause/End, live stats, session setup, today's plan shortcuts |
+| Workout plan | `pages/Workout_plan.py` | Three editable starter plans and a day-by-day editor |
+| Settings | `pages/Settings.py` | Camera, overlay and voice switches, session defaults, account |
+| Log out | sidebar button | Ends any open session and returns to login |
+
+- **Reps and hold time** are always totalled separately, and average form counts every set equally.
+- A **training day** is a calendar day with at least one logged set. Streak and "days trained" use that rule (`stats.py`).
+- The plan lives in the new `plan_items` table (migration v3, applied automatically on first start). Starter plans are defined in `plans.py`; add your own there.
+- Change where users land after login with `HOME_PAGE` in `app.py`.
+
+
+## Exercises and plans by level
+
+- **15 home exercises** in four groups (Legs, Upper body, Core, Cardio) are defined in `sessions.py` (`_LIBRARY`). Add one line there to add an exercise: group, unit, calories per rep, default amount and a how-to cue. It then appears in the exercise picker, the plan editor and the Exercise library.
+- **Timed holds** (Plank, Wall sit) are stored in seconds. The sets table keeps the number in the `reps` column, and the app shows it as "sec".
+- **Six starter plans**, two per level (Beginner, Intermediate, Advanced), are in `plans.py` (`STARTERS`). Each one is a full week you can edit after choosing it.
+- **Camera counting** works for all 15 exercises (see the camera section above).
+- "Overhead press" needed weights and was removed. Existing plans and saved setups that used it are switched to "Pike push-up" automatically (migration v4). Old history keeps its record.

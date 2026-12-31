@@ -1,0 +1,80 @@
+@import url('https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@700;900&family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap');
+
+/* Apricot Cobalt theme for the Streamlit login */
+:root {
+  --ink: #14213D;
+  --ink-2: #5A6382;
+  --accent: #2D5BFF;
+  --accent-deep: #1E44D6;
+  --line: #F1DCC8;
+  --page: #FFF4E8;
+  --display: "Big Shoulders Display", "Arial Narrow", Impact, sans-serif;
+  --body: "Instrument Sans", system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+
+/* page chrome off, bright background on */
+html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
+  background: var(--page) !important;
+  color: var(--ink);
+  font-family: var(--body);
+}
+[data-testid="stToolbar"], [data-testid="stDecoration"], [data-testid="stStatusWidget"], #MainMenu, footer { display: none !important; }
+.block-container, [data-testid="stMainBlockContainer"] {
+  max-width: 1500px !important;
+  padding: 16px 16px 24px !important;
+}
+[data-testid="stHorizontalBlock"] { align-items: center; }
+iframe { border: 0 !important; border-radius: 28px; display: block; }
+
+/* brand + headings */
+.gym-brand { display: flex; align-items: center; margin-bottom: 56px; }
+.gym-mark { width: 42px; height: 42px; margin-right: 12px; border-radius: 12px; background: var(--ink); display: flex; align-items: center; justify-content: center; flex: none; }
+.gym-brand span { font-family: var(--display); font-weight: 900; font-size: 1.5rem; letter-spacing: .02em; text-transform: uppercase; line-height: 1; display: block; }
+.gym-brand small { display: block; font-family: var(--mono); font-size: 10.5px; letter-spacing: .1em; color: var(--ink-2); margin-top: 3px; text-transform: uppercase; }
+.gym-title { font-family: var(--display) !important; font-weight: 900 !important; text-transform: uppercase; font-size: clamp(2.6rem, 4.2vw, 3.8rem) !important; line-height: .92 !important; margin: 0 0 8px !important; padding: 0 !important; color: var(--ink); }
+.gym-lede { margin: 0 0 26px; color: var(--ink-2); max-width: 38ch; }
+
+/* form */
+[data-testid="stForm"] { border: 0 !important; padding: 0 !important; background: transparent !important; }
+[data-testid="stTextInput"] label p { font-family: var(--body); font-size: 13px !important; font-weight: 600 !important; color: var(--ink); }
+[data-testid="stTextInput"] div[data-baseweb="input"] {
+  background: #fff !important; border: 1.5px solid var(--line) !important; border-radius: 14px !important;
+  transition: border-color .15s, box-shadow .15s;
+}
+[data-testid="stTextInput"] div[data-baseweb="input"]:focus-within {
+  border-color: var(--accent) !important; box-shadow: 0 0 0 4px rgba(45, 91, 255, .16);
+}
+[data-testid="stTextInput"] input {
+  font-family: var(--body) !important; font-size: 17px !important; font-weight: 500 !important;
+  color: var(--ink) !important; padding: 16px !important; background: transparent !important;
+}
+[data-testid="stTextInput"] input::placeholder { color: #9AA3BD !important; font-weight: 400; }
+[data-testid="stTextInputInstructions"] { display: none; }
+
+[data-testid="stForm"] [data-testid="stElementContainer"], [data-testid="stFormSubmitButton"], [data-testid="stFormSubmitButton"] > div { width: 100% !important; }
+[data-testid="stFormSubmitButton"] button {
+  width: 100% !important; justify-content: center;
+  background: var(--accent) !important; border: 0 !important; border-radius: 14px !important;
+  padding: 18px 24px !important; min-height: 0 !important;
+  box-shadow: 0 10px 24px -10px rgba(45, 91, 255, .75);
+  transition: transform .15s, background .15s;
+}
+[data-testid="stFormSubmitButton"] button:hover { background: var(--accent-deep) !important; transform: translateY(-1px); }
+[data-testid="stFormSubmitButton"] button:focus-visible { outline: 3px solid var(--ink) !important; outline-offset: 3px; }
+[data-testid="stFormSubmitButton"] button p { color: #fff !important; font-family: var(--body); font-size: 17px !important; font-weight: 600 !important; line-height: 1; }
+
+.gym-hint { margin: 6px 0 0; min-height: 20px; font-size: 13px; color: var(--ink-2); }
+.gym-hint.err { color: #C1262E; }
+
+.gym-perks { list-style: none; margin: 30px 0 0; padding: 0; }
+.gym-perks li { display: flex; align-items: baseline; margin-bottom: 12px; font-size: 14.5px; }
+.gym-perks li::before { content: ""; flex: none; width: 8px; height: 8px; margin-right: 12px; border-radius: 2px; background: var(--accent); transform: rotate(45deg); }
+.gym-perks b { font-weight: 600; margin-right: 10px; white-space: nowrap; }
+.gym-perks span { color: var(--ink-2); }
+.gym-fine { margin: 24px 0 0; font-size: 12.5px; color: var(--ink-2); }
+
+@media (max-width: 900px) {
+  .block-container, [data-testid="stMainBlockContainer"] { padding: 12px 12px 24px !important; }
+  .gym-brand { margin-bottom: 28px; }
+}

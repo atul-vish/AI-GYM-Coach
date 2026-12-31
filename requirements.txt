@@ -1,0 +1,6 @@
+streamlit>=1.51,<2
+streamlit-webrtc>=0.60
+opencv-python-headless
+mediapipe>=0.10.14,<2
+numpy
+pandas

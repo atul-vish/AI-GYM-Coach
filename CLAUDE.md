@@ -15,7 +15,7 @@ pytest -q                                                      # needs no camera
 pytest -q tests/test_pose.py                                   # one file
 pytest -q tests/test_pose.py::test_every_exercise_has_an_engine   # one test
 python scripts/get_model.py                                    # download the pose model into models/
-python scripts/db_tool.py status | backup | import | seed | password NAME | reset --yes
+python scripts/db_tool.py status | backup | import | seed | link NAME | reset --yes
 python scripts/replay_log.py [file]                            # replay a rep debug log
 ```
 
@@ -35,9 +35,9 @@ python scripts/replay_log.py [file]                            # replay a rep de
 
 **Navigation.** `ui/sidebar.py` defines the menu (Overview, Live workout, Workout plan, Settings), and `.streamlit/config.toml` hides Streamlit's automatic page list.
 
-**Sign-in.** Pages use `auth.sign_in` and `auth.sign_up`; `get_or_create_user` and `set_password` skip the password check, so only scripts and tests may call them. `password_hash` is NULL for names made before passwords, and those cannot sign in until `db_tool.py password NAME` is run.
+**Sign-in.** `auth.py` calls Neon Auth over HTTP (`NEON_AUTH_BASE_URL`), which keeps emails and passwords; `users.auth_user_id` links an account to a training name, and everything else still keys on the name. `get_or_create_user` and `link_name` do not check who is asking, so only scripts and tests may call them. Names without `auth_user_id` cannot sign in until `db_tool.py link NAME` is run. `users.password_hash` is a leftover nobody reads. Tests replace `auth._call` with a fake. Under `streamlit run` the secrets file overrides the environment, so add `--secrets.files none.toml` to run against another database.
 
-**Hosting.** Runs on Streamlit Community Cloud: `packages.txt` holds the Linux libraries, and root-level secrets become environment variables (`DATABASE_URL`, `TZ`, the Cloudflare TURN pair). The README has the steps.
+**Hosting.** Runs on Streamlit Community Cloud: `packages.txt` holds the Linux libraries, and root-level secrets become environment variables (`DATABASE_URL`, `NEON_AUTH_BASE_URL`, `TZ`, the Cloudflare TURN pair). The README has the steps.
 
 ## Changing things
 

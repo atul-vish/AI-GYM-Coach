@@ -5,7 +5,7 @@
   backup   save every table to one JSON file in data/backups/
   import   copy an old SQLite data/gym.db into an empty database (the file is only read)
   seed     add a demo user with a week of sample sessions
-  password set or replace the password of one user (asks for it, nothing is shown)
+  link     give a name made before accounts an email and password (asks for both)
   reset    empty every table (asks for --yes)
 """
 import argparse
@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT))
 
 import db  # noqa: E402
 import sessions  # noqa: E402
-from auth import AuthError, get_or_create_user, set_password  # noqa: E402
+from auth import AuthError, get_or_create_user, link_name  # noqa: E402
 
 TABLES = ["users", "sessions", "sets", "user_settings", "plan_items"]  # parents before children
 
@@ -100,15 +100,16 @@ def cmd_seed(_args) -> None:
                     "INSERT INTO sets (session_id, exercise, reps, avg_form, created_at) VALUES (%s, %s, %s, %s, %s)",
                     (sid, rng.choice(sessions.EXERCISES), rng.choice((8, 10, 12, 15)), rng.uniform(82, 98), start + 120 * (i + 1)),
                 )
-    print("Added demo_user with 6 sample sessions. To log in as demo_user, first run: python scripts/db_tool.py password demo_user")
+    print("Added demo_user with 6 sample sessions. To log in as demo_user, first run: python scripts/db_tool.py link demo_user")
 
 
-def cmd_password(args) -> None:
-    password = getpass.getpass(f"New password for {args.name}: ")
+def cmd_link(args) -> None:
+    email = input(f"Email for {args.name}: ").strip()
+    password = getpass.getpass("New password, at least 8 characters (not shown): ")
     if password != getpass.getpass("Type it again: "):
         sys.exit("The two passwords differ. Nothing was changed.")
     try:
-        print(f"Password set for {set_password(args.name, password)}.")
+        print(f"{link_name(args.name, email, password)} can now sign in with {email}.")
     except AuthError as e:
         sys.exit(str(e))
 
@@ -133,9 +134,9 @@ def main() -> None:
     imp.add_argument("file", nargs="?", default=str(ROOT / "data" / "gym.db"))
     imp.set_defaults(fn=cmd_import)
     sub.add_parser("seed").set_defaults(fn=cmd_seed)
-    password = sub.add_parser("password")
-    password.add_argument("name")
-    password.set_defaults(fn=cmd_password)
+    link = sub.add_parser("link")
+    link.add_argument("name")
+    link.set_defaults(fn=cmd_link)
     reset = sub.add_parser("reset")
     reset.add_argument("--yes", action="store_true")
     reset.set_defaults(fn=cmd_reset)

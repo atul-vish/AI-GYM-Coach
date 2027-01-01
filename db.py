@@ -77,9 +77,13 @@ MIGRATIONS: list[str] = [
     );
     CREATE INDEX idx_plan_user ON plan_items (username, weekday, position);
     """,
-    # ---- v2: passwords. NULL = the name was made before passwords and cannot sign in until one is set ----
+    # ---- v2: our own passwords. Replaced by Neon Auth in v3 and no longer read ----
     """
     ALTER TABLE users ADD COLUMN password_hash TEXT;
+    """,
+    # ---- v3: the Neon Auth account behind a name. NULL = made before accounts, cannot sign in until it is linked ----
+    """
+    ALTER TABLE users ADD COLUMN auth_user_id TEXT UNIQUE;
     """,
 ]
 SCHEMA_VERSION = len(MIGRATIONS)
@@ -92,13 +96,14 @@ _pool: ConnectionPool | None = None
 _cache: dict[tuple, tuple[float, list[dict]]] = {}
 
 
-def _find_url() -> str:
-    url = os.environ.get("DATABASE_URL")
-    if not url and SECRETS.exists():
-        url = tomllib.loads(SECRETS.read_text(encoding="utf-8")).get("DATABASE_URL")
-    if not url:
-        raise RuntimeError("No database configured. Set DATABASE_URL, or add it to .streamlit/secrets.toml (see README).")
-    return url
+def secret(name: str) -> str:
+    """A setting from the environment, else from .streamlit/secrets.toml."""
+    value = os.environ.get(name)
+    if not value and SECRETS.exists():
+        value = tomllib.loads(SECRETS.read_text(encoding="utf-8")).get(name)
+    if not value:
+        raise RuntimeError(f"{name} is not set. Add it to .streamlit/secrets.toml or the environment (see README).")
+    return value
 
 
 def configure(url: str) -> None:
@@ -145,7 +150,7 @@ def _ready_pool() -> ConnectionPool:
     with _lock:
         if _pool is None:
             pool = ConnectionPool(
-                _url or _find_url(), min_size=0, max_size=5, timeout=15, check=_check, open=True,
+                _url or secret("DATABASE_URL"), min_size=0, max_size=5, timeout=15, check=_check, open=True,
                 # prepare_threshold: Neon's pooled address shares connections, so no prepared statements.
                 kwargs={"autocommit": True, "row_factory": dict_row, "prepare_threshold": None},
             )

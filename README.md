@@ -12,10 +12,10 @@ Needs Streamlit 1.51 or newer. To run the tests: `pip install -r requirements-de
 |---|---|
 | `app.py` | Entry point. Shows the login, saves the user, opens `HOME_PAGE` (Overview). |
 | `db.py` | Postgres (Neon) setup: connection pool, versioned migrations, `query()` and `transaction()`. |
-| `auth.py` | Sign-in and sign-up with a name and password, `require_login()` guard. |
+| `auth.py` | Sign-in, sign-up and password reset through Neon Auth, `require_login()` guard. |
 | `sessions.py` | `start_session`, `log_set`, `end_session`, plus totals, history, streak and cleanup of abandoned sessions. |
 | `prefs.py` | Remembers each user's sidebar setup (exercise, targets, switches). |
-| `scripts/db_tool.py` | Command line helper: `init`, `status`, `backup`, `import`, `seed`, `password`, `reset`. |
+| `scripts/db_tool.py` | Command line helper: `init`, `status`, `backup`, `import`, `seed`, `link`, `reset`. |
 | `tests/` | Tests for the database, rep counting, camera thread and pages (`pytest -q`). |
 | `ui/login_ui.py`, `ui/login_stage.html`, `ui/theme_toggle.py` | Login screen: squat-tracking preview, native Streamlit form and the light/dark button. |
 | `ui/sidebar.py` | The sidebar: user card, page menu and log out. |
@@ -67,14 +67,23 @@ python scripts/db_tool.py status    # server, schema version and row counts
 python scripts/db_tool.py backup    # all tables as JSON in data/backups/
 python scripts/db_tool.py import    # copy an old data/gym.db into an empty database
 python scripts/db_tool.py seed      # demo_user with a week of sample sessions
-python scripts/db_tool.py password NAME   # set or replace a user's password
+python scripts/db_tool.py link NAME   # give a name made before accounts an email and password
 python scripts/db_tool.py reset --yes
 ```
 
 Earlier versions kept everything in the SQLite file `data/gym.db`. `import` only reads it, so it stays as a backup.
 
-Passwords are stored only as salted scrypt hashes. Names made before passwords existed cannot sign in until you set one with
-the `password` command. Use the same command when someone forgets theirs. Five wrong tries lock a name for one minute.
+## Accounts
+
+People sign in with an email and password. [Neon Auth](https://neon.com/docs/auth/overview) keeps both (in the `neon_auth` schema of the
+same database) and emails the code for *Reset password*. The training name is ours: `users.auth_user_id` links it to the account.
+
+- It needs one more line in `.streamlit/secrets.toml`, the Auth URL from the Neon console (*Settings*, then *Better Auth*):
+  `NEON_AUTH_BASE_URL = "https://..."`
+- Names made before accounts existed cannot sign in until you run the `link` command for them. Their history stays.
+- Five wrong tries lock an email for one minute.
+- Keep *Allow Localhost* on in Neon's Better Auth settings: the app's server identifies itself that way.
+- Emails are not verified at sign-up, and codes come from Neon's shared sender, which has low limits. For many users, add your own SMTP there.
 
 ## Put it online (Streamlit Community Cloud)
 
@@ -83,7 +92,8 @@ the `password` command. Use the same command when someone forgets theirs. Five w
 3. In *Advanced settings* choose Python 3.13 and paste the secrets:
 
 ```toml
-DATABASE_URL = "postgresql://..."      # the same line as in .streamlit/secrets.toml
+DATABASE_URL = "postgresql://..."      # these two are the same lines as in .streamlit/secrets.toml
+NEON_AUTH_BASE_URL = "https://..."
 TZ = "IST-5:30"                        # your clock, so "today" and streaks are right (this is India)
 CLOUDFLARE_TURN_KEY_ID = "..."         # camera relay, see below
 CLOUDFLARE_TURN_KEY_API_TOKEN = "..."

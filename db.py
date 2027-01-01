@@ -22,6 +22,9 @@ from pathlib import Path
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
+if hasattr(time, "tzset"):
+    time.tzset()  # hosts run on UTC; this applies a TZ secret, so "today" follows the user's clock
+
 SECRETS = Path(__file__).parent / ".streamlit" / "secrets.toml"
 
 # Each script is one schema version (index + 1). They run inside a transaction.
@@ -73,6 +76,10 @@ MIGRATIONS: list[str] = [
         target_reps INTEGER NOT NULL CHECK (target_reps BETWEEN 1 AND 100)
     );
     CREATE INDEX idx_plan_user ON plan_items (username, weekday, position);
+    """,
+    # ---- v2: passwords. NULL = the name was made before passwords and cannot sign in until one is set ----
+    """
+    ALTER TABLE users ADD COLUMN password_hash TEXT;
     """,
 ]
 SCHEMA_VERSION = len(MIGRATIONS)

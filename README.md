@@ -12,10 +12,10 @@ Needs Streamlit 1.51 or newer. To run the tests: `pip install -r requirements-de
 |---|---|
 | `app.py` | Entry point. Shows the login, saves the user, opens `HOME_PAGE` (Overview). |
 | `db.py` | Postgres (Neon) setup: connection pool, versioned migrations, `query()` and `transaction()`. |
-| `auth.py` | Name validation, find-or-create user, `require_login()` guard. |
+| `auth.py` | Sign-in and sign-up with a name and password, `require_login()` guard. |
 | `sessions.py` | `start_session`, `log_set`, `end_session`, plus totals, history, streak and cleanup of abandoned sessions. |
 | `prefs.py` | Remembers each user's sidebar setup (exercise, targets, switches). |
-| `scripts/db_tool.py` | Command line helper: `init`, `status`, `backup`, `import`, `seed`, `reset`. |
+| `scripts/db_tool.py` | Command line helper: `init`, `status`, `backup`, `import`, `seed`, `password`, `reset`. |
 | `tests/` | Tests for the database, rep counting, camera thread and pages (`pytest -q`). |
 | `ui/login_ui.py`, `ui/login_stage.html`, `ui/theme_toggle.py` | Login screen: squat-tracking preview, native Streamlit form and the light/dark button. |
 | `ui/sidebar.py` | The sidebar: user card, page menu and log out. |
@@ -47,7 +47,7 @@ For sample data, run `python scripts/db_tool.py seed`. Calories are a rough per-
 ## Database
 
 The data lives in Postgres on [Neon](https://neon.com), so the app needs an internet connection. Put the address in
-`.streamlit/secrets.toml`, which git ignores (or set the `DATABASE_URL` environment variable, which wins):
+`.streamlit/secrets.toml`, which git ignores (or set the `DATABASE_URL` environment variable; under `streamlit run` the file wins, in scripts the variable does):
 
 ```toml
 DATABASE_URL = "postgresql://..."
@@ -67,11 +67,32 @@ python scripts/db_tool.py status    # server, schema version and row counts
 python scripts/db_tool.py backup    # all tables as JSON in data/backups/
 python scripts/db_tool.py import    # copy an old data/gym.db into an empty database
 python scripts/db_tool.py seed      # demo_user with a week of sample sessions
+python scripts/db_tool.py password NAME   # set or replace a user's password
 python scripts/db_tool.py reset --yes
 ```
 
 Earlier versions kept everything in the SQLite file `data/gym.db`. `import` only reads it, so it stays as a backup.
-When you deploy, add `DATABASE_URL` to the host's secrets.
+
+Passwords are stored only as salted scrypt hashes. Names made before passwords existed cannot sign in until you set one with
+the `password` command. Use the same command when someone forgets theirs. Five wrong tries lock a name for one minute.
+
+## Put it online (Streamlit Community Cloud)
+
+1. Push `main` to GitHub, then open [share.streamlit.io](https://share.streamlit.io) and sign in with GitHub.
+2. Create an app from this repository: branch `main`, main file `app.py`.
+3. In *Advanced settings* choose Python 3.13 and paste the secrets:
+
+```toml
+DATABASE_URL = "postgresql://..."      # the same line as in .streamlit/secrets.toml
+TZ = "IST-5:30"                        # your clock, so "today" and streaks are right (this is India)
+CLOUDFLARE_TURN_KEY_ID = "..."         # camera relay, see below
+CLOUDFLARE_TURN_KEY_API_TOKEN = "..."
+```
+
+The camera usually needs a TURN relay there, because the browser cannot reach the host directly. Cloudflare has a free
+allowance: in its dashboard open *Realtime*, then *TURN Server*, and create a key. Without the two secrets the app falls back to STUN only.
+
+`packages.txt` lists the Linux libraries MediaPipe and OpenCV need. `libglib2.0-0t64` is the name on Debian trixie, which the host uses.
 
 
 ## Live camera, rep counting and form score
@@ -83,7 +104,7 @@ worked out for each rep. The overlay shows the skeleton, the rep counter, the fo
 - **Sets save themselves.** While a session is running, a set is saved when it reaches the target (reps, or seconds for
   Plank and Wall sit). If you press End early, the unfinished set is saved too. Without a running session the camera is in
   practice mode: it counts, but saves nothing.
-- **First run needs the pose model** (about 6 MB, one time). Press *Download pose model* on the Live workout page, or run
+- **The pose model** (about 6 MB) is in `models/`. If it is missing, press *Download pose model* on the Live workout page, or run
   `python scripts/get_model.py`. If the download is blocked, save
   `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task`
   as `models/pose_landmarker_lite.task`. Older MediaPipe versions with `mp.solutions` need no download.
@@ -97,8 +118,7 @@ worked out for each rep. The overlay shows the skeleton, the rep counter, the fo
   exercise in `_make_engine`. If a rep is missed or counted too easily, change the numbers there. `pytest -q` replays
   simulated movement for every exercise, so you can check a change did not break another exercise.
 - **Phones need HTTPS.** Browsers block the camera on plain http, except on localhost.
-- **Hosting:** the STUN server in `RTC_CONFIG` (`ui/video.py`) is enough for most networks. If video connects locally but
-  not once deployed, add a TURN server there.
+- **Hosting:** if video connects locally but not once deployed, add the two Cloudflare TURN secrets (see *Put it online*).
 - Install: `pip install -r requirements.txt`.
 - **Voice coach:** while the camera runs, the browser speaks rep numbers, hold time, form cues and "Set done". Turn it off with Voice coach in Settings. The sound comes from the device running the browser.
 

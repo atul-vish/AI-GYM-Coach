@@ -15,17 +15,14 @@ from concurrent.futures import ThreadPoolExecutor
 import av
 import cv2
 import streamlit as st
-from streamlit_webrtc import RTCConfiguration, WebRtcMode, VideoProcessorBase, webrtc_streamer
+from streamlit_webrtc import WebRtcMode, VideoProcessorBase, webrtc_streamer
+from streamlit_webrtc.credentials import get_available_ice_servers
 
 import analysis
 import replog
 import sessions
 from analysis import Analyzer, FrameResult, PoseEstimator
 from coach import Coach
-
-# STUN lets the browser find a route to the server. Phones on mobile data and apps hosted
-# on the internet need it. For strict corporate networks add a TURN server here.
-RTC_CONFIG = RTCConfiguration({"iceServers": [{"urls": ["stun:stun.l.google.com:19302"]}]})
 
 # Prefer a front camera at 720p, but accept anything the device can give.
 MEDIA_CONSTRAINTS = {
@@ -287,7 +284,9 @@ def render_video() -> None:
     ctx = webrtc_streamer(
         key="gym-camera",
         mode=WebRtcMode.SENDRECV,
-        rtc_configuration=RTC_CONFIG,
+        # A hosted app needs a TURN relay. This uses Cloudflare's when its two secrets are set (see README), else plain STUN.
+        # Passed on every rerun because the library would otherwise keep the first, short-lived credentials forever.
+        rtc_configuration={"iceServers": get_available_ice_servers()},
         media_stream_constraints=MEDIA_CONSTRAINTS,
         video_processor_factory=GymVideoProcessor,
         async_processing=True,           # slow analysis drops frames instead of lagging

@@ -4,7 +4,7 @@ from pathlib import Path
 import streamlit as st
 import streamlit.components.v1 as components
 
-from auth import validate_name
+from auth import PASSWORD_MAX, PASSWORD_MIN, AuthError, sign_in, sign_up, validate_name
 from ui.theme_toggle import render_theme_toggle
 
 HERE = Path(__file__).parent
@@ -30,7 +30,11 @@ PERKS_HTML = """
 <p class="gym-fine">Your browser asks for the camera when you start a workout</p>
 """
 
-DEFAULT_HINT = "Letters, numbers and underscores, 3 to 24 characters."
+SIGN_IN, SIGN_UP = "Sign in", "Create account"
+HINTS = {
+    SIGN_IN: "New here? Choose Create account above.",
+    SIGN_UP: f"Name: letters, numbers and underscores. Password: at least {PASSWORD_MIN} characters.",
+}
 
 
 # The login screen is full-bleed: no header and no sidebar. Signed-in pages keep both.
@@ -51,7 +55,7 @@ def _inject_css() -> None:
 
 
 def render_login() -> str | None:
-    """Draw the login screen. Returns the username after a valid submit, else None."""
+    """Draw the login screen. Returns the username once the password is accepted, else None."""
     _inject_css()
     render_theme_toggle()
     stage_col, form_col = st.columns([1.55, 1], gap="large")
@@ -63,17 +67,25 @@ def render_login() -> str | None:
     result = None
     with form_col:
         st.markdown(BRAND_HTML, unsafe_allow_html=True)
+        mode = st.segmented_control("Account", [SIGN_IN, SIGN_UP], default=SIGN_IN, key="login_mode", label_visibility="collapsed") or SIGN_IN
+        new = mode == SIGN_UP
         with st.form("login_form", clear_on_submit=False):
-            name = st.text_input("Name (unique)", placeholder="e.g. princekh", max_chars=24, key="login_name")
-            submitted = st.form_submit_button("Start session")
+            name = st.text_input("Name (unique)", placeholder="e.g. princekh", max_chars=24, key="login_name", autocomplete="username").strip()
+            password = st.text_input("Password", type="password", max_chars=PASSWORD_MAX, key="login_password",
+                                     autocomplete="new-password" if new else "current-password")
+            submitted = st.form_submit_button(mode)
 
         error = validate_name(name) if submitted else None
+        if submitted and not error:
+            try:
+                with st.spinner("Warming up your coach..."):
+                    result = (sign_up if new else sign_in)(name, password)  # also creates the tables on first run
+            except AuthError as e:
+                error = str(e)
         if error:
             st.markdown(f'<p class="gym-hint err">{error}</p>', unsafe_allow_html=True)
         else:
-            st.markdown(f'<p class="gym-hint">{DEFAULT_HINT}</p>', unsafe_allow_html=True)
-        if submitted and not error:
-            result = name.strip()
+            st.markdown(f'<p class="gym-hint">{HINTS[mode]}</p>', unsafe_allow_html=True)
 
         st.markdown(PERKS_HTML, unsafe_allow_html=True)
     return result

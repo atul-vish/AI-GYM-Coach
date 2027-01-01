@@ -7,7 +7,7 @@ from pathlib import Path
 import streamlit as st
 
 import sessions
-from auth import current_user, get_or_create_user, login
+from auth import current_user, login
 from ui.login_ui import render_login
 
 BASE = Path(__file__).parent
@@ -34,10 +34,8 @@ def go_home() -> None:
 if current_user():
     go_home()
 
-name = render_login()  # returns a valid name only after a successful submit
+name = render_login()  # returns a name only once the password was accepted
 if name:
-    with st.spinner("Warming up your coach..."):
-        name = get_or_create_user(name)      # also creates the database on first run
-        sessions.abandon_stale(name)         # close sessions left open by a closed tab
+    sessions.abandon_stale(name)  # close sessions left open by a closed tab
     login(name)
     go_home()

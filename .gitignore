@@ -5,7 +5,6 @@ __pycache__/
 *.db-wal
 *.db-shm
 
-models/*.task
 models/*.part
 
 .venv/

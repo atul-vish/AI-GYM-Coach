@@ -15,7 +15,7 @@ pytest -q                                                      # needs no camera
 pytest -q tests/test_pose.py                                   # one file
 pytest -q tests/test_pose.py::test_every_exercise_has_an_engine   # one test
 python scripts/get_model.py                                    # download the pose model into models/
-python scripts/db_tool.py status | backup | import | seed | reset --yes
+python scripts/db_tool.py status | backup | import | seed | password NAME | reset --yes
 python scripts/replay_log.py [file]                            # replay a rep debug log
 ```
 
@@ -35,6 +35,10 @@ python scripts/replay_log.py [file]                            # replay a rep de
 
 **Navigation.** `ui/sidebar.py` defines the menu (Overview, Live workout, Workout plan, Settings), and `.streamlit/config.toml` hides Streamlit's automatic page list.
 
+**Sign-in.** Pages use `auth.sign_in` and `auth.sign_up`; `get_or_create_user` and `set_password` skip the password check, so only scripts and tests may call them. `password_hash` is NULL for names made before passwords, and those cannot sign in until `db_tool.py password NAME` is run.
+
+**Hosting.** Runs on Streamlit Community Cloud: `packages.txt` holds the Linux libraries, and root-level secrets become environment variables (`DATABASE_URL`, `TZ`, the Cloudflare TURN pair). The README has the steps.
+
 ## Changing things
 
 - **Schema:** append a script to `MIGRATIONS` in `db.py`; never edit an existing one.
@@ -42,4 +46,4 @@ python scripts/replay_log.py [file]                            # replay a rep de
 - **Guards:** each engine takes `(left joint numbers, both sides?)`, and `missing_cue` names what is unseen. Posture rules (`rest_valid`, `valid`, `anchored`) stop other movements counting.
 - **Tuning detection:** thresholds live in `analysis.py`, one engine per exercise (`CycleEngine`, `AltEngine`, `HoldEngine`, `SwayEngine`). Run `pytest -q` afterwards, since helpers are shared between exercises.
 - **Target limits** are declared in several places that do not agree: DB checks and `plans._clean` allow 20 sets and 100 reps, while `ui/controls.py` sliders are narrower. Keep them in mind when writing values into `st.session_state`.
-- A "training day" (streaks, weekly view) is a day in server local time with at least one logged set.
+- A "training day" (streaks, weekly view) is a day in server local time (set by the `TZ` secret when hosted) with at least one logged set.

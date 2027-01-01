@@ -115,7 +115,7 @@ def render_live_panel(user: str) -> None:
         if s.sid is None:
             st.button("Start session", type="primary", icon=":material/play_arrow:", key="btn_start", on_click=start, args=(user,))
         else:
-            c1, c2 = st.columns(2)
+            c1, c2 = st.columns(2, gap="xsmall")
             with c1:
                 if s.running:
                     st.button("Pause", icon=":material/pause:", key="btn_pause", on_click=pause)

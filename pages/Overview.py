@@ -21,7 +21,7 @@ render_sidebar(user)
 s = st.session_state
 
 o = stats.overview(user)
-head, cta = st.columns([3, 1], gap="large", vertical_alignment="center")
+head, cta = st.columns([2, 1], gap="large", vertical_alignment="center")
 with head:
     st.markdown('<h1 class="page-title">Overview</h1>', unsafe_allow_html=True)
     st.markdown(

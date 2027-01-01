@@ -38,11 +38,11 @@
 [data-testid="stMarkdownContainer"] p.page-sub { margin: 4px 0 20px !important; font-size: 14px !important; color: var(--ink-2); }
 
 /* live session card */
-.sb-live { padding: 20px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); color: var(--ink); }
+.sb-live { container-type: inline-size; padding: 20px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); color: var(--ink); }
 .sb-live.live { background: light-dark(#17171A, #232325); border-color: light-dark(#17171A, #3A3A3F); color: #fff; }
 .sb-live-top { display: flex; align-items: center; justify-content: space-between; }
 .sb-set { font-size: 13px; opacity: .7; }
-.sb-timer { margin: 16px 0 0; font-family: var(--mono); font-weight: 500; font-size: 56px; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
+.sb-timer { margin: 16px 0 0; font-family: var(--mono); font-weight: 500; font-size: min(56px, 21cqi); white-space: nowrap; line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
 .sb-exercise { margin-top: 8px; font-size: 16px; font-weight: 500; }
 .sb-rest { margin-top: 12px; font-family: var(--mono); font-size: 28px; line-height: 1; color: #6D8BFF; font-variant-numeric: tabular-nums; }
 /* one notch per set */
@@ -104,7 +104,7 @@
 .plan-row.done .pr-prog .sb-bar span { background: var(--good); }
 
 .wk-strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
-.wk-day { padding: 8px 2px; text-align: center; border-radius: 8px; border: 1px solid var(--line); }
+.wk-day { padding: 8px 0; white-space: nowrap; text-align: center; border-radius: 8px; border: 1px solid var(--line); }
 .wk-day small, .wk-day em { display: block; font-style: normal; font-size: 12px; color: var(--ink-3); }
 .wk-day b { display: block; margin: 2px 0; font-size: 20px; font-weight: 500; line-height: 1.2; font-variant-numeric: tabular-nums; }
 .wk-day.trained { background: var(--accent); border-color: var(--accent); }
@@ -112,6 +112,12 @@
 .wk-day.planned { border-style: dashed; border-color: var(--ink-3); }
 .wk-day.rest { background: var(--raised); border-color: transparent; }
 .wk-day.today { outline: 2px solid var(--ink); outline-offset: 1px; }
+/* the Overview cards need the full width on small laptops, or the day labels do not fit */
+@media (max-width: 1200px) {
+  [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .wk-strip), [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-ov_chart) { flex-wrap: wrap; row-gap: 20px; }
+  [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .wk-strip) > [data-testid="stColumn"], [data-testid="stHorizontalBlock"]:has(> [data-testid="stColumn"] .st-key-ov_chart) > [data-testid="stColumn"] { flex: 1 1 100%; min-width: 100%; }
+}
+@media (max-width: 480px) { .wk-day small, .wk-day em { font-size: 11px; } }
 
 .heat { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, auto); gap: 4px; max-width: 320px; }
 i.hm { display: block; aspect-ratio: 1; border-radius: 3px; background: light-dark(#EDEDEF, #27272A); }
@@ -151,6 +157,7 @@ i.hm.off { background: transparent; }
 [data-testid="stSidebar"] .stButton, [data-testid="stSidebar"] .stButton > button { width: 100% !important; justify-content: center; }
 .st-key-live_panel { gap: 8px; }
 .st-key-live_panel [data-testid="stElementContainer"], .st-key-live_panel .stButton, .st-key-live_panel .stButton > button { width: 100% !important; }
+.st-key-btn_pause button, .st-key-btn_resume button, .st-key-btn_end button { padding-inline: 4px !important; }
 .st-key-live_panel [data-testid="stBaseButton-secondary"] > div { width: 100%; justify-content: flex-start; }
 .st-key-live_panel .st-key-btn_pause button > div, .st-key-live_panel .st-key-btn_end button > div { justify-content: center; }
 .st-key-live_panel [data-testid="stExpander"] { margin-top: 16px; background: var(--card); border-radius: 8px; }

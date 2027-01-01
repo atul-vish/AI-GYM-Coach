@@ -36,7 +36,7 @@ DEFAULT_HINT = "Letters, numbers and underscores, 3 to 24 characters."
 LOGIN_ONLY_CSS = """
 [data-testid="stHeader"], [data-testid="stSidebar"],
 [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"] { display: none !important; }
-iframe { height: calc(100vh - 48px) !important; min-height: 560px; max-height: 880px; border-radius: 16px; }
+iframe { height: calc(100vh - 48px) !important; min-height: 560px; max-height: 880px; border-radius: 16px; box-shadow: 0 0 0 1px var(--line); }
 @media (max-width: 640px) { iframe { height: 440px !important; min-height: 0; } [data-testid="stElementContainer"]:has(> iframe) { height: auto !important; flex-basis: auto !important; } }
 """
 

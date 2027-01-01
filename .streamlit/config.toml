@@ -1,17 +1,26 @@
 [theme]
-base = "light"
+font = "'Instrument Sans':https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap"
+baseRadius = "8px"
+buttonRadius = "8px"
+
+[theme.light]
 primaryColor = "#2D5BFF"
 backgroundColor = "#FFFFFF"
 secondaryBackgroundColor = "#F4F4F5"
 textColor = "#171717"
-font = "'Instrument Sans':https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap"
 borderColor = "#E6E6E8"
-baseRadius = "8px"
-buttonRadius = "8px"
 dataframeHeaderBackgroundColor = "#FAFAFA"
 
+[theme.dark]
+primaryColor = "#2D5BFF"
+backgroundColor = "#19191B"
+secondaryBackgroundColor = "#232325"
+textColor = "#EDEDED"
+borderColor = "#2E2E31"
+dataframeHeaderBackgroundColor = "#1F1F22"
+
 [client]
-toolbarMode = "minimal"
+toolbarMode = "viewer"
 showSidebarNavigation = false
 
 [server]

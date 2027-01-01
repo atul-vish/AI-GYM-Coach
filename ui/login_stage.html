@@ -60,7 +60,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block
 
   function frame(now) {
     var q = (now % 3000) / 3000, p = (1 - Math.cos(2 * Math.PI * q)) / 2, P = pose(p);
-    var s = Math.min(H / 3.6, W / 3.2), ox = W / 2, oy = H - (H - s * 3.2) / 2;
+    var s = Math.min(H / 3.9, W / 3.2), ox = W / 2, oy = H - (H - s * 3.5) / 2;
     function X(j) { return ox + j.x * s; }
     function Y(j) { return oy - j.y * s; }
     ctx.clearRect(0, 0, W, H);

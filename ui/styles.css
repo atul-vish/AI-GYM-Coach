@@ -1,17 +1,21 @@
 @import url('https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
 
-/* Graphite neutrals, one cobalt accent. Tokens for the login and every signed-in page. */
+/* Graphite neutrals, one cobalt accent. Tokens for the login and every signed-in page.
+   light-dark() follows the color-scheme Streamlit sets on the app, so the theme menu switches these too. */
 :root {
-  --ink: #171717;
-  --ink-2: #525252;
-  --ink-3: #737373;
+  color-scheme: light dark;
+  --ink: light-dark(#171717, #EDEDED);
+  --ink-2: light-dark(#525252, #B4B4B9);
+  --ink-3: light-dark(#737373, #8E8E94);
   --accent: #2D5BFF;
   --accent-deep: #1E44D6;
-  --good: #15803D;
-  --line: rgba(23, 23, 23, .09);
-  --page: #FAFAFA;
-  --card: #FFFFFF;
-  --raised: #F4F4F5;
+  --good: light-dark(#15803D, #4CC38A);
+  --line: color-mix(in srgb, var(--ink) 9%, transparent);
+  --edge: color-mix(in srgb, var(--ink) 16%, transparent);
+  --mark: light-dark(#171717, #2E2E32);
+  --page: light-dark(#FAFAFA, #141415);
+  --card: light-dark(#FFFFFF, #19191B);
+  --raised: light-dark(#F4F4F5, #232325);
   --body: "Instrument Sans", system-ui, -apple-system, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
   --ease: cubic-bezier(.22, 1, .36, 1);
@@ -22,14 +26,14 @@ html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
   color: var(--ink);
   font-family: var(--body);
 }
-[data-testid="stToolbar"], [data-testid="stDecoration"], [data-testid="stStatusWidget"], #MainMenu, footer { display: none !important; }
+[data-testid="stDecoration"], [data-testid="stStatusWidget"], [data-testid="stAppDeployButton"], footer { display: none !important; }
 .block-container, [data-testid="stMainBlockContainer"] { max-width: 1440px !important; padding: 24px 32px 48px !important; }
 [data-testid="stHorizontalBlock"] { align-items: center; }
 iframe { border: 0 !important; display: block; }
 
 /* login form */
 .gym-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 48px; }
-.gym-mark { width: 32px; height: 32px; border-radius: 8px; background: var(--ink); display: flex; align-items: center; justify-content: center; flex: none; }
+.gym-mark { width: 32px; height: 32px; border-radius: 8px; background: var(--mark); display: flex; align-items: center; justify-content: center; flex: none; }
 .gym-mark svg { width: 20px; height: 20px; }
 .gym-brand span { display: block; font-size: 16px; font-weight: 600; line-height: 1.2; }
 .gym-brand small { display: block; font-size: 12px; color: var(--ink-3); }
@@ -38,7 +42,7 @@ iframe { border: 0 !important; display: block; }
 
 [data-testid="stForm"] { border: 0 !important; padding: 0 !important; background: transparent !important; }
 [data-testid="stTextInput"] label p { font-size: 13px !important; font-weight: 500 !important; color: var(--ink); }
-[data-testid="stTextInput"] div[data-baseweb="input"] { background: var(--card) !important; border: 1px solid rgba(23, 23, 23, .16) !important; border-radius: 8px !important; transition: border-color .15s var(--ease), box-shadow .15s var(--ease); }
+[data-testid="stTextInput"] div[data-baseweb="input"] { background: var(--card) !important; border: 1px solid var(--edge) !important; border-radius: 8px !important; transition: border-color .15s var(--ease), box-shadow .15s var(--ease); }
 [data-testid="stTextInput"] div[data-baseweb="input"]:focus-within { border-color: var(--accent) !important; box-shadow: 0 0 0 3px rgba(45, 91, 255, .18); }
 [data-testid="stTextInput"] input { font-size: 16px !important; color: var(--ink) !important; padding: 12px !important; background: transparent !important; }
 [data-testid="stTextInput"] input::placeholder { color: var(--ink-3) !important; }
@@ -52,7 +56,7 @@ iframe { border: 0 !important; display: block; }
 [data-testid="stFormSubmitButton"] button p { color: #fff !important; font-size: 15px !important; font-weight: 500 !important; }
 
 [data-testid="stMarkdownContainer"] p.gym-hint { margin: 0 !important; min-height: 20px; font-size: 13px; color: var(--ink-3); }
-[data-testid="stMarkdownContainer"] p.gym-hint.err { color: #DC2626; }
+[data-testid="stMarkdownContainer"] p.gym-hint.err { color: light-dark(#DC2626, #FF6369); }
 
 [data-testid="stMarkdownContainer"] ul.gym-perks { list-style: none; margin: 32px 0 0; padding: 0; border-top: 1px solid var(--line); }
 [data-testid="stMarkdownContainer"] ul.gym-perks li { display: flex; gap: 16px; margin: 0; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 14px; }

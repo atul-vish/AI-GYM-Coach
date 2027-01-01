@@ -2,7 +2,7 @@
 
 # AI Gym Coach
 
-**A real-time home-workout coach that runs in the browser. It watches you through your webcam, counts your reps, scores your form and talks you through each set.**
+A home workout coach that watches you through your webcam, counts your reps and tells you when your form slips.
 
 [![Live demo](https://img.shields.io/badge/Live_demo-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://ai-gym-trainee.streamlit.app/)
 ![Python 3.13](https://img.shields.io/badge/Python-3.13-3776AB?logo=python&logoColor=white)
@@ -16,31 +16,29 @@
 
 </div>
 
-## Overview
+## What it does
 
-AI Gym Coach needs a webcam and some floor space. Video streams from the browser to a Python worker, where a pretrained MediaPipe model finds 33 body points per frame. Exercise-specific rules then turn those points into reps, hold time, a 0 to 100 form score and a coaching cue. Finished sets are saved to Postgres, so your plan, streak and progress are there next time you sign in.
+You pick an exercise, stand where the webcam can see you, and start. The app draws a skeleton over your video and counts out loud. If you cut a squat short it says "Go deeper". When you hit your target, the set is saved and you can rest.
 
-No model is trained in this repository. Counting and scoring are explicit geometry (joint angles, body ratios and timing), which keeps every decision explainable, tunable and testable without a camera.
+It knows 15 exercises. None of them need gym equipment, though chair dips do need a sturdy chair and a wall sit needs a wall.
 
-## Features
+I didn't train a model for this. Google's MediaPipe finds 33 points on your body in each frame, and everything after that is plain geometry: joint angles, body ratios and how long a rep took. When the count is wrong, there is a number in `analysis.py` you can go and look at.
 
-- **Rep counting for 15 exercises**, including timed holds for Plank and Wall sit.
-- **Form scoring** from depth, posture and tempo, with cues such as "Chest up" or "Lower your hips".
-- **Voice coach** that speaks reps, hold time and corrections using the browser's own speech engine.
-- **Automatic logging.** A set saves itself when it reaches its target, and an unfinished set is kept if you end early.
-- **Practice mode.** With no session running, the camera counts but saves nothing.
-- **Weekly plans.** Six starter plans over three levels, each editable day by day.
-- **Progress dashboard** with streaks, a 12-week activity grid, weekly volume, best sets and session history.
-- **Accounts** with email and password sign-in and emailed reset codes, through Neon Auth.
-- **Light and dark themes.**
+Around the camera there's a normal training app:
+
+- Six starter plans, from beginner to advanced. You can edit any day.
+- An overview page with your streak, a 12-week activity grid, weekly totals, best sets and past sessions.
+- A practice mode: if you haven't started a session, it counts but doesn't save.
+- Accounts with email sign-in and password reset.
+- A light and a dark theme.
 
 | Overview | Workout plan |
 |---|---|
 | ![Overview page with today's plan, this week, activity grid and weekly progress](docs/images/overview.webp) | ![Workout plan page with starter plans and a day-by-day editor](docs/images/plan.webp) |
 
-<sub>Screenshots use generated sample data.</sub>
+<sub>The numbers in these screenshots are made-up sample data.</sub>
 
-## Supported exercises
+## Exercises
 
 | Group | Exercises |
 |---|---|
@@ -49,7 +47,7 @@ No model is trained in this repository. Counting and scoring are explicit geomet
 | Core | Plank (hold), Sit-up, Mountain climbers, Bicycle crunch |
 | Cardio | Jumping jacks, High knees, Burpees, Skater jumps |
 
-**Camera position:** keep your whole body in view, 2 to 3 metres away. Face the camera for Bicycle crunch and all four cardio exercises. Stand or lie side-on for everything else.
+Stand 2 to 3 metres back so your whole body is in the picture. Face the camera for bicycle crunches and the four cardio moves, and turn side-on for everything else. If reps go missing, check this first.
 
 ## How it works
 
@@ -67,56 +65,46 @@ flowchart LR
     DB --> Pages["Dashboard, plan<br/>and history"]
 ```
 
-### Counting
+### Counting reps
 
-Each exercise is assigned one of four small engines:
+There are four kinds of counter, and each exercise uses one:
 
-| Engine | Used for | A rep counts when |
+| Counter | Exercises | What it looks for |
 |---|---|---|
-| `CycleEngine` | Squat, Push-up, Sit-up, Burpees and similar | An angle or body ratio goes from rest to effort and back |
-| `AltEngine` | High knees, Mountain climbers, Bicycle crunch | One side passes its threshold, then resets |
-| `SwayEngine` | Skater jumps | The hips move far enough to a new side |
-| `HoldEngine` | Plank, Wall sit | No reps: a timer runs while the pose is correct |
+| `CycleEngine` | Squat, Push-up, Sit-up, Burpees and five others | An angle or body ratio that goes from rest to effort and back |
+| `AltEngine` | High knees, Mountain climbers, Bicycle crunch | Each knee or elbow passing a threshold, one side at a time |
+| `SwayEngine` | Skater jumps | Hips moving far enough to the other side |
+| `HoldEngine` | Plank, Wall sit | A correct pose. A timer runs for as long as you hold it |
 
-Guards reject lookalike movements. For example, Sit-ups require you to be lying down, and Chair dips require your hands to stay planted. If a needed joint is out of view, the app names it instead of guessing.
+Bending your knees in front of the camera shouldn't count as a sit-up, so some exercises have extra checks. Sit-ups only count if you start lying down. Chair dips only count if your hands stay put. And if an exercise needs your feet in view and they aren't, the app says so and stops counting until it can see them.
 
-### Form score
+### Scoring form
 
-For exercises that go from rest to effort and back, each rep starts at 100 and loses points for:
+For most exercises, a rep starts at 100 and loses points:
 
-- **Depth:** up to 25 for stopping short of the ideal position.
-- **Posture:** up to 40, for example for leaning too far or sagging hips.
-- **Tempo:** 10 when a strength rep takes less than 0.6 seconds.
+- up to 25 if you don't go deep enough
+- up to 40 for posture, such as leaning too far forward in a squat
+- 10 for rushing a strength rep in under 0.6 seconds
 
-The other engines score against their own ideal position. The score is a coaching heuristic, not a clinical measurement.
+Holds, skater jumps and the alternating moves are scored a little differently, against their own ideal position. Treat the score as a nudge. I chose the thresholds by hand and haven't measured them against labelled video.
 
-### Design decisions
+### Why it's built this way
 
-| Decision | Reason |
-|---|---|
-| Rules on top of a pretrained pose model | No labelled dataset is needed, and a wrong count can be traced to a specific threshold |
-| `analysis.py` has no Streamlit or database dependency | Every exercise can be tested with simulated body points |
-| Sets are saved on a background thread | A slow network cannot freeze the video |
-| Frames are dropped when analysis falls behind | Feedback stays current instead of lagging |
-| Smoothing depends on elapsed time, not frame count | Behaviour stays consistent when the camera's frame rate changes |
-| One module owns the database | Pooling, caching, transactions and migrations live in `db.py` only |
+`analysis.py` knows nothing about Streamlit or the database. That means the tests can feed it simulated body points and check every exercise without anyone doing push-ups in front of a laptop.
 
-## Tech stack
+The database is on the internet, so a save can be slow. Sets are saved on a background thread to keep the video moving. If the pose model can't keep up, the app drops frames, because a correction that arrives two seconds late is useless.
 
-| Layer | Technology |
-|---|---|
-| Interface | Streamlit |
-| Video | streamlit-webrtc, OpenCV |
-| Pose estimation | MediaPipe Pose Landmarker (lite) |
-| Data | Neon Postgres, psycopg 3 |
-| Accounts | Neon Auth |
-| Testing | pytest with a throwaway local Postgres |
+Webcams also change frame rate when they feel like it. The smoothing goes by elapsed time, so a slow camera doesn't flatten a fast rep.
+
+## Built with
+
+Streamlit for the pages, streamlit-webrtc and OpenCV for the video, and MediaPipe Pose Landmarker (the lite model) for the body points. Data is in Postgres on Neon, and Neon Auth handles sign-in. The voice is the one built into your browser.
 
 ## Quick start
 
-You need Python 3.13 (the version this project is tested on), a webcam, and a [Neon](https://neon.com) project with Auth turned on.
+If you only want to try it, use the [live demo](https://ai-gym-trainee.streamlit.app/). To run it yourself you need a webcam, Python 3.13 (the version I test with) and a [Neon](https://neon.com) project with Auth turned on.
 
-**1. Get the code and install it**
+### 1. Install
 
 ```bash
 git clone https://github.com/atul-vish/AI-GYM-Coach.git
@@ -132,54 +120,53 @@ pip install -r requirements.txt
 
 On Linux, also install the system libraries listed in [`packages.txt`](packages.txt).
 
-**2. Add your settings**
+### 2. Add your Neon details
 
-Create `.streamlit/secrets.toml`. Git ignores this file, and it must never be committed.
+Create `.streamlit/secrets.toml`. It will hold your database password, so never commit it. Git already ignores it.
 
 ```toml
 DATABASE_URL = "postgresql://..."
 NEON_AUTH_BASE_URL = "https://..."
 ```
 
-- `DATABASE_URL`: in the Neon console press **Connect** and keep **Connection pooling** on.
-- `NEON_AUTH_BASE_URL`: the Auth URL in the Neon console under **Settings**, then **Better Auth**. Keep **Allow Localhost** on there, including for a hosted app.
+Both come from the Neon console. For the first, press *Connect* and leave *Connection pooling* on. The second is the Auth URL under *Settings*, then *Better Auth*. Leave *Allow Localhost* on there, even for a hosted app, because that's how the server identifies itself.
 
-**3. Run it**
+### 3. Run it
 
 ```bash
 streamlit run app.py
 ```
 
-Open http://localhost:8501 and choose **Sign up**. Tables are created on first use, and the pose model is already in `models/`.
+Open http://localhost:8501 and sign up. The app creates its own tables the first time, and the pose model is already in the repo.
 
-**4. Train**
+### 4. Train
 
-Open **Live workout**, press **Start camera**, allow access, then press **Start session**.
+Go to *Live workout*, press *Start camera* and allow access. Press *Start session* when you want sets to be saved.
 
-## Configuration
+## Settings
 
 | Setting | Required | Purpose |
 |---|---|---|
 | `DATABASE_URL` | Yes | Neon Postgres connection string |
 | `NEON_AUTH_BASE_URL` | Yes | Neon Auth address |
-| `TZ` | When hosted | Your time zone, so "today" and streaks are right, for example `IST-5:30` |
+| `TZ` | When hosted | Your time zone, such as `IST-5:30`. Without it, "today" follows the server's clock |
 | `CLOUDFLARE_TURN_KEY_ID` | When hosted | Camera relay key |
 | `CLOUDFLARE_TURN_KEY_API_TOKEN` | When hosted | Camera relay token |
 | `GYM_REP_LOG` | No | Set to `1` to record body point numbers for debugging |
 
-Settings can come from environment variables or `.streamlit/secrets.toml`. Set `GYM_REP_LOG` as an environment variable. If a value is in both places, the secrets file wins under `streamlit run`, and the environment wins in scripts.
+Put these in `.streamlit/secrets.toml` or in environment variables. `GYM_REP_LOG` has to be an environment variable. One thing to watch: if a value is set in both places, `streamlit run` uses the file and the scripts use the environment.
 
 ## Deployment
 
-The live demo runs on Streamlit Community Cloud:
+The live demo is on Streamlit Community Cloud. To host your own:
 
 1. Push your copy to GitHub and sign in at [share.streamlit.io](https://share.streamlit.io).
 2. Create an app from the repository with branch `main` and main file `app.py`.
-3. Under **Advanced settings**, choose Python 3.13 and paste the settings above as secrets.
+3. In *Advanced settings*, choose Python 3.13 and paste in the settings above as secrets.
 
-A hosted camera usually needs a TURN relay, because the browser cannot reach the server directly. In the Cloudflare dashboard, open **Realtime**, then **TURN Server**, and create a key. Without it the app falls back to STUN, which fails on many networks.
+The camera is the part most likely to give you trouble. A hosted server usually can't be reached directly from your browser, so the video needs a TURN relay. Cloudflare has one: in its dashboard open *Realtime*, then *TURN Server*, and create a key. If you skip this, the camera may work on some networks and not on others.
 
-Neon's shared email sender has low limits. For more than a few users, add your own SMTP server in the Neon Auth settings.
+Password reset emails go through Neon's shared sender, which has low limits. Add your own SMTP server in Neon if you expect more than a few users.
 
 ## Development
 
@@ -190,9 +177,9 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-Tests need no camera, pose model or Neon account. They start a temporary local Postgres and use simulated movement for every exercise.
+You don't need a camera or a Neon account for the tests. They start a temporary Postgres on your computer and never touch your real data.
 
-### Project structure
+### Where things are
 
 ```text
 app.py              Entry point and sign-in
@@ -213,7 +200,7 @@ tests/              Test suite
 
 ### Database tool
 
-These commands act on the database in `DATABASE_URL`.
+Careful: these run against whatever `DATABASE_URL` points to, which may be your real data.
 
 | Command | What it does |
 |---|---|
@@ -224,7 +211,7 @@ These commands act on the database in `DATABASE_URL`.
 | `python scripts/db_tool.py import` | Copies an old SQLite `data/gym.db` into an empty database |
 | `python scripts/db_tool.py reset --yes` | **Deletes every training profile and its history** |
 
-To change the schema, append a script to `MIGRATIONS` in `db.py` and never edit an existing one. New scripts run automatically at the next start.
+To change the tables, add a script to the end of `MIGRATIONS` in `db.py`. It runs by itself the next time the app starts. Don't edit the old ones, since they won't run again.
 
 ### Adding an exercise
 
@@ -233,35 +220,35 @@ To change the schema, append a script to `MIGRATIONS` in `db.py` and never edit 
 3. Add it to `_SIDE_ON` in `ui/video.py` if it is filmed from the side.
 4. Add a simulated-movement test in `tests/test_pose.py`.
 
-## Troubleshooting
+## When something goes wrong
 
 | Problem | Try this |
 |---|---|
-| Reps are not counted | Check the camera position above. Then start the app with `GYM_REP_LOG=1`, train, and run `python scripts/replay_log.py` |
-| Camera works locally but not when hosted | Add both Cloudflare TURN settings |
-| Camera is blocked on a phone | Use HTTPS. Browsers block cameras on plain HTTP, except on localhost |
-| "Pose model needed" appears | Run `python scripts/get_model.py` |
-| An old name cannot sign in | Run `python scripts/db_tool.py link NAME` |
+| Reps aren't counted | Check where you're standing first. If that's fine, start the app with `GYM_REP_LOG=1`, do a few reps, then run `python scripts/replay_log.py` to see what the counter saw |
+| The camera works locally but not online | Add both Cloudflare settings |
+| Your phone blocks the camera | Open the app over HTTPS. Browsers only allow plain HTTP on localhost |
+| It says "Pose model needed" | Run `python scripts/get_model.py` |
+| An old name can't sign in | Run `python scripts/db_tool.py link NAME` |
 
-## Privacy and security
+## Your video and data
 
-- The app does not save video. Frames are processed in memory on the server running it, which is your own computer when you run it locally.
-- The optional debug log stores body point numbers, never images.
-- Neon Auth stores emails and passwords. The app's own tables link to an account by its ID.
-- After five wrong attempts, sign-in for that email pauses for one minute.
+The app never saves your video. But pose detection happens on the server, so if you use a hosted copy, your camera stream does leave your computer. Run it locally if you don't want that.
 
-## Limitations
+Neon Auth keeps the emails and passwords. The app's own tables hold your training name, plan, preferences and workout history. Five wrong passwords lock an email for a minute.
 
-- One person at a time. Accuracy depends on lighting, camera angle and a clear view of the body.
-- Thresholds are hand-tuned and have not been benchmarked against a labelled dataset.
-- Email addresses are not verified at sign-up.
-- Calories are rough per-rep estimates.
-- This is a training aid, not medical advice. Stop if an exercise hurts.
+## What it can't do yet
+
+- It follows one person at a time, and poor light or a bad camera angle will throw it off.
+- I don't have an accuracy figure for the rep counts.
+- It doesn't check that the email you sign up with is yours.
+- Calories are a rough guess per rep.
+
+It also isn't a physio. If an exercise hurts, stop.
 
 ## Contributing
 
-Issues and pull requests are welcome. Please run `pytest -q` before opening one, and add a test for any change to counting or scoring.
+Bug reports and pull requests are welcome. If you change how something is counted or scored, add a test for it and run `pytest -q`, because several exercises share the same code.
 
 ## License
 
-Released under the [MIT License](LICENSE). Built by [Atul Vishwakarma](https://github.com/atul-vish).
+[MIT](LICENSE). Made by [Atul Vishwakarma](https://github.com/atul-vish).

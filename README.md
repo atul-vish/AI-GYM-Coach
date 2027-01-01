@@ -17,11 +17,11 @@ Needs Streamlit 1.51 or newer. To run the tests: `pip install -r requirements-de
 | `prefs.py` | Remembers each user's sidebar setup (exercise, targets, switches). |
 | `scripts/db_tool.py` | Command line helper: `init`, `status`, `backup`, `seed`, `reset`. |
 | `tests/` | Tests for the database, rep counting, camera thread and pages (`pytest -q`). |
-| `ui/login_ui.py`, `ui/login_stage.html` | Login screen: animated 3D stage + native Streamlit form. |
+| `ui/login_ui.py`, `ui/login_stage.html`, `ui/theme_toggle.py` | Login screen: squat-tracking preview, native Streamlit form and the light/dark button. |
 | `ui/sidebar.py` | The sidebar: user card, navigation, live session card with timer, Start / Pause / End, live stats, setup, recent sessions, log out. |
 | `ui/session_view.py` | Session details: summary tiles, per-exercise table, reps-per-set chart, set log. |
 | `ui/components.py` | Small HTML helpers (stat tiles, duration and date formatting). |
-| `ui/theme.py`, `ui/styles.css`, `ui/sidebar.css` | Apricot Cobalt theme. |
+| `ui/theme.py`, `ui/styles.css`, `ui/sidebar.css` | Colours and layout for light and dark mode. |
 | `.streamlit/config.toml` | Theme colors, hides Streamlit's default page list. |
 
 ## Wiring your camera code

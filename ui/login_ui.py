@@ -5,6 +5,7 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 from auth import validate_name
+from ui.theme_toggle import render_theme_toggle
 
 HERE = Path(__file__).parent
 STAGE_HEIGHT = 720  # px; CSS below stretches it to the window
@@ -34,6 +35,9 @@ DEFAULT_HINT = "Letters, numbers and underscores, 3 to 24 characters."
 
 # The login screen is full-bleed: no header and no sidebar. Signed-in pages keep both.
 LOGIN_ONLY_CSS = """
+.st-key-theme_toggle { position: fixed !important; top: 16px; right: 16px; z-index: 100; width: auto !important; }
+[data-testid="stMainMenuPopover"] { opacity: 0 !important; pointer-events: none; }  /* pressed by the theme button */
+@media (max-width: 640px) { [data-testid="stMainBlockContainer"] { padding-top: 72px !important; } }
 [data-testid="stHeader"], [data-testid="stSidebar"],
 [data-testid="stSidebarCollapsedControl"], [data-testid="collapsedControl"] { display: none !important; }
 iframe { height: calc(100vh - 48px) !important; min-height: 560px; max-height: 880px; border-radius: 16px; box-shadow: 0 0 0 1px var(--line); }
@@ -49,6 +53,7 @@ def _inject_css() -> None:
 def render_login() -> str | None:
     """Draw the login screen. Returns the username after a valid submit, else None."""
     _inject_css()
+    render_theme_toggle()
     stage_col, form_col = st.columns([1.55, 1], gap="large")
 
     with stage_col:

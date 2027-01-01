@@ -10,6 +10,7 @@ and a session is running, the set is saved with sessions.log_set(...).
 """
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import av
 import cv2
@@ -70,6 +71,7 @@ class GymVideoProcessor(VideoProcessorBase):
         self.fps = 0.0
         self.error = ""
         self.saved_sets = 0
+        self._saver = ThreadPoolExecutor(1)  # the database is remote: a slow save must not freeze the video
         self.replog = replog.open_log()  # None unless GYM_REP_LOG is set
         self._last = time.perf_counter()
 
@@ -84,7 +86,7 @@ class GymVideoProcessor(VideoProcessorBase):
             self.logging = sid is not None and running
             self.analyzer.configure(self.target, self.logging)
         if unfinished and unfinished[1]:
-            self._save(sid, *unfinished)
+            self._saver.submit(self._save, sid, *unfinished).result()
 
     def snapshot(self) -> tuple[FrameResult, float]:
         with self._lock:
@@ -112,7 +114,7 @@ class GymVideoProcessor(VideoProcessorBase):
         with self._lock:
             part = self.analyzer.partial()
         if part:
-            self._save(sid, exercise, part)
+            self._saver.submit(self._save, sid, exercise, part).result()
 
     def on_ended(self) -> None:
         """Called by streamlit-webrtc when the camera stops: keep the reps done so far."""
@@ -169,7 +171,7 @@ class GymVideoProcessor(VideoProcessorBase):
                 except OSError:
                     self.replog = None  # a full disk must not stop the video
         if result.completed and sid is not None:
-            self._save(sid, exercise, result.completed)
+            self._saver.submit(self._save, sid, exercise, result.completed)
 
         if overlay:
             _draw(img, result, exercise, shown_fps, target, logging, self.error)

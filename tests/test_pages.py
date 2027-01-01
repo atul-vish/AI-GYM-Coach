@@ -20,8 +20,7 @@ from ui import video  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
-def fresh_db(tmp_path, monkeypatch):
-    db.configure(tmp_path / "test.db")
+def setup(fresh_db, monkeypatch):
     stopped = SimpleNamespace(video_processor=None, state=SimpleNamespace(playing=False, signalling=False))
     monkeypatch.setattr(video, "webrtc_streamer", lambda **kwargs: stopped)  # needs a real browser
 

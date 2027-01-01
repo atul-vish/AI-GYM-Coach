@@ -16,11 +16,6 @@ from tests.test_pose import FPS, squat, wave  # noqa: E402
 from ui import video  # noqa: E402
 
 
-@pytest.fixture(autouse=True)
-def fresh_db(tmp_path):
-    db.configure(tmp_path / "test.db")
-
-
 def reps(an, n, start):
     """Do n squats and return the last frame's result and the time afterwards."""
     for i, theta in enumerate(wave(85, 175, n, 2.0)):
@@ -130,7 +125,7 @@ def saved_set(seconds_ago):
     sid = sessions.start_session(auth.get_or_create_user("shin"))
     sessions.log_set(sid, "Squat", 12, 90)
     with db.transaction() as conn:
-        conn.execute("UPDATE sets SET created_at = ?", (time.time() - seconds_ago,))
+        conn.execute("UPDATE sets SET created_at = %s", (time.time() - seconds_ago,))
     return sid
 
 

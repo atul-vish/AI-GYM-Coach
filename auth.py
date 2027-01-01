@@ -1,4 +1,4 @@
-"""Tiny username-only auth: a unique name per user, stored in SQLite (see db.py).
+"""Tiny username-only auth: a unique name per user, stored in Postgres (see db.py).
 
 No passwords, to match the current "Name (unique)" flow. Names are unique ignoring
 upper/lower case, so "Princekh" and "princekh" are the same person.
@@ -28,11 +28,11 @@ def get_or_create_user(name: str) -> str:
     now = time.time()
     with db.transaction() as conn:
         created = conn.execute(
-            "INSERT OR IGNORE INTO users (username, created_at, last_login) VALUES (?, ?, ?)", (name, now, now)
+            "INSERT INTO users (username, created_at, last_login) VALUES (%s, %s, %s) ON CONFLICT DO NOTHING", (name, now, now)
         ).rowcount == 1
         if not created:
-            conn.execute("UPDATE users SET last_login = ? WHERE username = ?", (now, name))
-        return conn.execute("SELECT username FROM users WHERE username = ?", (name,)).fetchone()["username"]
+            conn.execute("UPDATE users SET last_login = %s WHERE lower(username) = lower(%s)", (now, name))
+        return conn.execute("SELECT username FROM users WHERE lower(username) = lower(%s)", (name,)).fetchone()["username"]
 
 
 def login(name: str) -> None:

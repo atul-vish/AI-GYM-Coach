@@ -1,4 +1,4 @@
-"""Workout sessions and sets (tables live in the SQLite file managed by db.py).
+"""Workout sessions and sets (tables live in the Postgres database managed by db.py).
 
 Your camera / form-analysis code only needs three calls:
 
@@ -65,23 +65,24 @@ def amount_label(exercise: str, n: int) -> str:
 _ABANDON = """UPDATE sessions SET
                   status = 'abandoned',
                   ended_at = COALESCE((SELECT MAX(created_at) FROM sets WHERE session_id = sessions.id), started_at),
-                  duration_s = MAX(0, COALESCE((SELECT MAX(created_at) FROM sets WHERE session_id = sessions.id), started_at) - started_at)
-              WHERE username = ? AND status = 'active'"""
+                  duration_s = GREATEST(0, COALESCE((SELECT MAX(created_at) FROM sets WHERE session_id = sessions.id), started_at) - started_at)
+              WHERE username = %s AND status = 'active'"""
 
 
 def start_session(username: str) -> int:
     """Open a session. Any session this user left open is closed first, so only one is ever active."""
     with db.transaction() as conn:
+        conn.execute("SELECT 1 FROM users WHERE username = %s FOR UPDATE", (username,))  # one start at a time per user
         conn.execute(_ABANDON, (username,))
-        cur = conn.execute("INSERT INTO sessions (username, started_at) VALUES (?, ?)", (username, time.time()))
-        return int(cur.lastrowid)
+        cur = conn.execute("INSERT INTO sessions (username, started_at) VALUES (%s, %s) RETURNING id", (username, time.time()))
+        return cur.fetchone()["id"]
 
 
 def log_set(session_id: int, exercise: str, reps: int, avg_form: float) -> None:
     """Record one finished set. avg_form is 0 to 100."""
     with db.transaction() as conn:
         conn.execute(
-            "INSERT INTO sets (session_id, exercise, reps, avg_form, created_at) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO sets (session_id, exercise, reps, avg_form, created_at) VALUES (%s, %s, %s, %s, %s)",
             (session_id, exercise, int(reps), max(0.0, min(100.0, float(avg_form))), time.time()),
         )
 
@@ -89,7 +90,7 @@ def log_set(session_id: int, exercise: str, reps: int, avg_form: float) -> None:
 def end_session(session_id: int, duration_s: float) -> None:
     with db.transaction() as conn:
         conn.execute(
-            "UPDATE sessions SET ended_at = ?, duration_s = ?, status = 'done' WHERE id = ? AND status = 'active'",
+            "UPDATE sessions SET ended_at = %s, duration_s = %s, status = 'done' WHERE id = %s AND status = 'active'",
             (time.time(), max(0.0, float(duration_s)), session_id),
         )
 
@@ -101,17 +102,17 @@ def abandon_stale(username: str, max_age_hours: float = 12) -> int:
     """
     cutoff = time.time() - max_age_hours * 3600
     with db.transaction() as conn:
-        return conn.execute(_ABANDON + " AND started_at < ?", (username, cutoff)).rowcount
+        return conn.execute(_ABANDON + " AND started_at < %s", (username, cutoff)).rowcount
 
 
 # ---------- reading ----------
 def get_session(session_id: int) -> dict | None:
-    rows = db.query("SELECT * FROM sessions WHERE id = ?", (session_id,))
+    rows = db.query("SELECT * FROM sessions WHERE id = %s", (session_id,))
     return rows[0] if rows else None
 
 
 def session_sets(session_id: int) -> list[dict]:
-    return db.query("SELECT * FROM sets WHERE session_id = ? ORDER BY id", (session_id,))
+    return db.query("SELECT * FROM sets WHERE session_id = %s ORDER BY id", (session_id,))
 
 
 def totals(session_id: int | None) -> dict:
@@ -139,7 +140,7 @@ def exercise_progress(session_id: int | None, exercise: str) -> dict:
 def user_sets(username: str) -> list[dict]:
     """Every set this user has logged, oldest first."""
     return db.query(
-        "SELECT t.* FROM sets t JOIN sessions s ON s.id = t.session_id WHERE s.username = ? ORDER BY t.id", (username,)
+        "SELECT t.* FROM sets t JOIN sessions s ON s.id = t.session_id WHERE s.username = %s ORDER BY t.id", (username,)
     )
 
 
@@ -157,13 +158,13 @@ def exercise_breakdown(session_id: int) -> list[dict]:
 
 
 def recent_sessions(username: str, limit: int = 5, exclude_id: int | None = None) -> list[dict]:
-    holds = ", ".join("?" * len(HOLDS))
+    holds = ", ".join(["%s"] * len(HOLDS))
     rows = db.query(
         f"""SELECT s.id, s.started_at, s.duration_s, s.status, COUNT(t.id) AS sets,
                   COALESCE(SUM(CASE WHEN t.exercise IN ({holds}) THEN 0 ELSE t.reps END), 0) AS reps,
                   COALESCE(SUM(CASE WHEN t.exercise IN ({holds}) THEN t.reps ELSE 0 END), 0) AS seconds
            FROM sessions s LEFT JOIN sets t ON t.session_id = s.id
-           WHERE s.username = ? GROUP BY s.id ORDER BY s.started_at DESC LIMIT ?""",
+           WHERE s.username = %s GROUP BY s.id ORDER BY s.started_at DESC LIMIT %s""",
         (*HOLDS, *HOLDS, username, limit + 1),
     )
     rows = [r for r in rows if r["id"] != exclude_id]
@@ -173,7 +174,7 @@ def recent_sessions(username: str, limit: int = 5, exclude_id: int | None = None
 def session_count(username: str) -> int:
     """Finished sessions with at least one set."""
     return db.query(
-        """SELECT COUNT(*) AS n FROM sessions s WHERE s.username = ? AND s.status != 'active'
+        """SELECT COUNT(*) AS n FROM sessions s WHERE s.username = %s AND s.status != 'active'
            AND EXISTS (SELECT 1 FROM sets t WHERE t.session_id = s.id)""",
         (username,),
     )[0]["n"]
@@ -184,7 +185,7 @@ def user_stats(username: str) -> dict:
     import stats  # local import: stats imports this module
 
     sess = session_count(username)
-    user = db.query("SELECT created_at FROM users WHERE username = ?", (username,))
+    user = db.query("SELECT created_at FROM users WHERE username = %s", (username,))
     return {
         "sessions": sess,
         "reps": add_up(user_sets(username))["reps"],

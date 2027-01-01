@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Streamlit home-workout coach: the webcam streams through Python, MediaPipe finds body points, rules count reps and score form, and results go to SQLite. No model is trained here.
+Streamlit home-workout coach: the webcam streams through Python, MediaPipe finds body points, rules count reps and score form, and results go to Postgres on Neon. No model is trained here.
 
 ## Commands
 
@@ -15,17 +15,17 @@ pytest -q                                                      # needs no camera
 pytest -q tests/test_pose.py                                   # one file
 pytest -q tests/test_pose.py::test_every_exercise_has_an_engine   # one test
 python scripts/get_model.py                                    # download the pose model into models/
-python scripts/db_tool.py status | backup | seed | reset --yes
+python scripts/db_tool.py status | backup | import | seed | reset --yes
 python scripts/replay_log.py [file]                            # replay a rep debug log
 ```
 
-`GYM_DB_PATH` moves the database (default `data/gym.db`). Tests redirect it with `db.configure(tmp_path / ...)`. `GYM_REP_LOG=1` makes each camera run write body point numbers (no video) to `data/debug/`.
+`DATABASE_URL` (environment, or `.streamlit/secrets.toml`, which is git-ignored) is the Neon address. Tests never use it: `tests/conftest.py` starts a throwaway local Postgres and empties it before each test. `GYM_REP_LOG=1` makes each camera run write body point numbers (no video) to `data/debug/`.
 
 ## Architecture
 
-**Layering.** `db.py` is the only module that opens the database; use `db.query()` and `db.transaction()`. The domain modules (`auth`, `sessions`, `plans`, `stats`, `prefs`) sit on top of it, and `ui/` and `pages/` sit on top of those. `analysis.py` has no Streamlit or database dependency, so it is tested with synthetic keypoints.
+**Layering.** `db.py` is the only module that opens the database; use `db.query()` (cached for up to 10 s, cleared by every write) and `db.transaction()`. Placeholders are `%s`. The domain modules (`auth`, `sessions`, `plans`, `stats`, `prefs`) sit on top of it, and `ui/` and `pages/` sit on top of those. `analysis.py` has no Streamlit or database dependency, so it is tested with synthetic keypoints.
 
-**Frame pipeline.** `ui/video.py` `GymVideoProcessor.recv` runs in a streamlit-webrtc worker thread, which must not touch `st.session_state`. The page pushes settings in with `configure()` on each rerun, and shared fields are guarded by `_lock`. Each frame goes `PoseEstimator.detect` → `Analyzer.update` → overlay. A `FrameResult.completed` set is saved from the worker thread with `sessions.log_set`, and the UI picks it up through timed `st.fragment`s in `ui/live_panel.py`. A pose or save error is shown on the overlay and must never stop the video. The browser changes resolution mid-stream, so `recv` first resizes every frame to `FRAME_LONG_SIDE`.
+**Frame pipeline.** `ui/video.py` `GymVideoProcessor.recv` runs in a streamlit-webrtc worker thread, which must not touch `st.session_state`. The page pushes settings in with `configure()` on each rerun, and shared fields are guarded by `_lock`. Each frame goes `PoseEstimator.detect` → `Analyzer.update` → overlay. A `FrameResult.completed` set is saved with `sessions.log_set` on a one-thread background queue, so the network cannot freeze the video, and the UI picks it up through timed `st.fragment`s in `ui/live_panel.py`. A pose or save error is shown on the overlay and must never stop the video. The browser changes resolution mid-stream, so `recv` first resizes every frame to `FRAME_LONG_SIDE`.
 
 **Voice.** `coach.py` (pure, tested) picks each line in the worker thread; `ui/voice.py` polls `spoken()` and speaks it with the browser's `speechSynthesis`.
 

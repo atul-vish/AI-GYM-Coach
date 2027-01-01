@@ -1,3 +1,4 @@
 # everything the app needs, plus the test runner
 -r requirements.txt
 pytest
+pixeltable-pgserver   # a throwaway Postgres for the tests

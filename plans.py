@@ -88,13 +88,13 @@ def starters_for(level: str) -> dict[str, dict]:
 
 def get_plan(username: str) -> dict[int, list[dict]]:
     plan: dict[int, list[dict]] = {i: [] for i in range(7)}
-    for r in db.query("SELECT * FROM plan_items WHERE username = ? ORDER BY weekday, position, id", (username,)):
+    for r in db.query("SELECT * FROM plan_items WHERE username = %s ORDER BY weekday, position, id", (username,)):
         plan[r["weekday"]].append(r)
     return plan
 
 
 def has_plan(username: str) -> bool:
-    return bool(db.query("SELECT 1 FROM plan_items WHERE username = ? LIMIT 1", (username,)))
+    return bool(db.query("SELECT 1 FROM plan_items WHERE username = %s LIMIT 1", (username,)))
 
 
 def _clean(items) -> list[tuple[str, int, int]]:
@@ -108,15 +108,16 @@ def _clean(items) -> list[tuple[str, int, int]]:
 def save_plan(username: str, days: dict[int, list]) -> None:
     """Replace the whole plan. days = {weekday: [(exercise, sets, reps), ...]}; missing days become rest days."""
     with db.transaction() as conn:
-        conn.execute("DELETE FROM plan_items WHERE username = ?", (username,))
-        for weekday, items in days.items():
-            if not 0 <= weekday <= 6:
-                continue
-            for pos, (ex, sets, reps) in enumerate(_clean(items)):
-                conn.execute(
-                    "INSERT INTO plan_items (username, weekday, position, exercise, target_sets, target_reps) VALUES (?, ?, ?, ?, ?, ?)",
-                    (username, weekday, pos, ex, sets, reps),
-                )
+        conn.execute("SELECT 1 FROM users WHERE username = %s FOR UPDATE", (username,))  # two tabs saving must not mix plans
+        conn.execute("DELETE FROM plan_items WHERE username = %s", (username,))
+        conn.cursor().executemany(  # sent together: one round trip, not one per exercise
+            "INSERT INTO plan_items (username, weekday, position, exercise, target_sets, target_reps) VALUES (%s, %s, %s, %s, %s, %s)",
+            [
+                (username, weekday, pos, *item)
+                for weekday, items in days.items() if 0 <= weekday <= 6
+                for pos, item in enumerate(_clean(items))
+            ],
+        )
 
 
 def apply_starter(username: str, name: str) -> None:
@@ -131,7 +132,7 @@ def sets_done_on(username: str, day: dt.date) -> dict[str, int]:
     """{exercise: sets logged} on a given day."""
     out: dict[str, int] = {}
     for r in db.query(
-        "SELECT t.exercise, t.created_at FROM sets t JOIN sessions s ON s.id = t.session_id WHERE s.username = ?",
+        "SELECT t.exercise, t.created_at FROM sets t JOIN sessions s ON s.id = t.session_id WHERE s.username = %s",
         (username,),
     ):
         if dt.date.fromtimestamp(r["created_at"]) == day:

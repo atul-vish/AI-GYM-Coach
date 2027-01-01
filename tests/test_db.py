@@ -1,9 +1,9 @@
 """Run with:  pytest -q   (from the project folder)"""
-import sqlite3
 import sys
 import time
 from pathlib import Path
 
+import psycopg
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -14,26 +14,11 @@ import prefs  # noqa: E402
 import sessions  # noqa: E402
 
 
-@pytest.fixture(autouse=True)
-def fresh_db(tmp_path):
-    db.configure(tmp_path / "test.db")
-    yield
-
-
 def test_migrations_apply_and_are_idempotent():
     assert db.init_db() == db.SCHEMA_VERSION
     assert db.init_db() == db.SCHEMA_VERSION
-    tables = {r["name"] for r in db.query("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    tables = {r["name"] for r in db.query("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public'")}
     assert {"users", "sessions", "sets", "user_settings"} <= tables
-
-
-def test_connection_pragmas():
-    conn = db.connect()
-    try:
-        assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
-        assert conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-    finally:
-        conn.close()
 
 
 def test_usernames_are_unique_ignoring_case():
@@ -45,13 +30,13 @@ def test_usernames_are_unique_ignoring_case():
 def test_bad_values_are_rejected():
     auth.get_or_create_user("alice")
     sid = sessions.start_session("alice")
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(psycopg.IntegrityError):
         with db.transaction() as conn:
-            conn.execute("INSERT INTO sets VALUES (NULL, ?, 'Squat', 0, 90, ?)", (sid, time.time()))  # reps = 0
-    with pytest.raises(sqlite3.IntegrityError):
+            conn.execute("INSERT INTO sets (session_id, exercise, reps, avg_form, created_at) VALUES (%s, 'Squat', 0, 90, %s)", (sid, time.time()))  # reps = 0
+    with pytest.raises(psycopg.IntegrityError):
         with db.transaction() as conn:
             conn.execute("INSERT INTO users VALUES ('ab', 0, 0)")  # name too short
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(psycopg.IntegrityError):
         sessions.start_session("nobody")  # unknown user
 
 
@@ -79,7 +64,7 @@ def test_abandon_stale_closes_old_sessions_only():
     old, fresh = sessions.start_session("alice"), sessions.start_session("alice")
     sessions.log_set(old, "Squat", 5, 90)
     with db.transaction() as conn:
-        conn.execute("UPDATE sessions SET started_at = ?, status = 'active' WHERE id = ?", (time.time() - 20 * 3600, old))
+        conn.execute("UPDATE sessions SET started_at = %s, status = 'active' WHERE id = %s", (time.time() - 20 * 3600, old))
     assert sessions.abandon_stale("alice") == 1
     assert sessions.get_session(old)["status"] == "abandoned"
     assert sessions.get_session(fresh)["status"] == "active"
@@ -130,7 +115,7 @@ def _user(name="shin"):
 
 def test_plan_table_exists_and_starters_are_valid():
     db.init_db()
-    assert "plan_items" in {r["name"] for r in db.query("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    assert "plan_items" in {r["name"] for r in db.query("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public'")}
     for starter in plans.STARTERS.values():
         for items in starter["days"].values():
             assert all(ex in sessions.EXERCISES for ex, _, _ in items)
@@ -153,7 +138,7 @@ def test_plan_is_deleted_with_user():
     u = _user()
     plans.apply_starter(u, "Advanced full body")
     with db.transaction() as conn:
-        conn.execute("DELETE FROM users WHERE username = ?", (u,))
+        conn.execute("DELETE FROM users WHERE username = %s", (u,))
     assert db.query("SELECT COUNT(*) AS n FROM plan_items")[0]["n"] == 0
 
 
@@ -220,18 +205,6 @@ def test_levels_get_harder():
         return sum(len(items) for items in plans.STARTERS[name]["days"].values())
     assert moves("Beginner full body") < moves("Intermediate full body") < moves("Advanced full body")
     assert moves("Beginner cardio and core") < moves("Intermediate cardio and core") < moves("Advanced HIIT and core")
-
-
-def test_migration_v4_renames_overhead_press():
-    u = _user("legacy")
-    with db.transaction() as conn:
-        conn.execute("INSERT INTO plan_items (username, weekday, position, exercise, target_sets, target_reps) VALUES (?, 0, 0, 'Overhead press', 3, 10)", (u,))
-        conn.execute("INSERT INTO user_settings (username, exercise, updated_at) VALUES (?, 'Overhead press', 0)", (u,))
-        conn.execute("PRAGMA user_version = 3")
-    db.configure(db.DB_PATH)  # force the migrations to run again from version 3
-    db.init_db()
-    assert db.query("SELECT exercise FROM plan_items")[0]["exercise"] == "Pike push-up"
-    assert db.query("SELECT exercise FROM user_settings")[0]["exercise"] == "Pike push-up"
 
 
 # ---------- sessions left open ----------
@@ -302,7 +275,7 @@ def _log_on(sid, day, exercise, reps, form):
     sessions.log_set(sid, exercise, reps, form)
     at = dt.datetime.combine(day, dt.time(12)).timestamp()
     with db.transaction() as conn:
-        conn.execute("UPDATE sets SET created_at = ? WHERE id = (SELECT MAX(id) FROM sets)", (at,))
+        conn.execute("UPDATE sets SET created_at = %s WHERE id = (SELECT MAX(id) FROM sets)", (at,))
 
 
 def test_weekly_amounts_include_empty_weeks():
@@ -329,3 +302,60 @@ def test_bests_are_single_sets_not_sums():
     for exercise, amount in (("Squat", 10), ("Squat", 14), ("Squat", 12), ("Plank", 45)):
         sessions.log_set(sid, exercise, amount, 90)
     assert stats.bests(u) == {"Squat": 14, "Plank": 45}
+
+
+# ---------- moving from the old SQLite file ----------
+OLD_SCHEMA = """
+CREATE TABLE users (username TEXT PRIMARY KEY COLLATE NOCASE, created_at REAL, last_login REAL);
+CREATE TABLE sessions (id INTEGER PRIMARY KEY, username TEXT, started_at REAL, ended_at REAL, duration_s REAL, status TEXT);
+CREATE TABLE sets (id INTEGER PRIMARY KEY, session_id INTEGER, exercise TEXT, reps INTEGER, avg_form REAL, created_at REAL);
+CREATE TABLE user_settings (username TEXT PRIMARY KEY, exercise TEXT, target_reps INTEGER, target_sets INTEGER,
+                            camera_on INTEGER, voice_on INTEGER, overlay_on INTEGER, updated_at REAL);
+CREATE TABLE plan_items (id INTEGER PRIMARY KEY, username TEXT, weekday INTEGER, position INTEGER, exercise TEXT,
+                         target_sets INTEGER, target_reps INTEGER);
+INSERT INTO users VALUES ('Shin', 1.5, 2.5);
+INSERT INTO sessions VALUES (7, 'Shin', 1767225600.123456, NULL, 0, 'active');
+INSERT INTO sets VALUES (41, 7, 'Squat', 12, 93.25, 1767225700.5);
+PRAGMA user_version = 4;
+"""
+
+
+def test_import_copies_the_old_file_once(tmp_path):
+    import sqlite3
+
+    from scripts.db_tool import import_sqlite
+
+    path = tmp_path / "old gym.db"
+    old = sqlite3.connect(path)
+    old.executescript(OLD_SCHEMA)
+    old.close()
+    before = path.read_bytes()
+    assert import_sqlite(path) == {"users": 1, "sessions": 1, "sets": 1, "user_settings": 0, "plan_items": 0}
+    assert sessions.get_session(7)["started_at"] == 1767225600.123456
+    assert sessions.session_sets(7)[0]["id"] == 41
+    assert path.read_bytes() == before
+    assert sessions.start_session("Shin") == 8  # ids go on after the copied ones
+    with pytest.raises(ValueError):
+        import_sqlite(path)
+    assert db.query("SELECT COUNT(*) AS n FROM users")[0]["n"] == 1
+
+
+def test_only_one_session_is_active_when_two_tabs_start_together():
+    from concurrent.futures import ThreadPoolExecutor
+
+    u = _user()
+    with ThreadPoolExecutor(4) as tabs:
+        list(tabs.map(sessions.start_session, [u] * 8))
+    assert db.query("SELECT COUNT(*) AS n FROM sessions WHERE status = 'active'")[0]["n"] == 1
+
+
+def test_repeated_reads_are_cached_until_a_write():
+    sid = sessions.start_session(_user())
+    sessions.log_set(sid, "Squat", 10, 90)
+    first = sessions.session_sets(sid)
+    first[0]["reps"] = 999  # a caller changing its copy must not change the cache
+    with db._ready_pool().connection() as conn:
+        conn.execute("UPDATE sets SET reps = 11")  # another server: not seen until the cache expires
+    assert sessions.session_sets(sid)[0]["reps"] == 10
+    sessions.log_set(sid, "Squat", 12, 90)
+    assert [r["reps"] for r in sessions.session_sets(sid)] == [11, 12]

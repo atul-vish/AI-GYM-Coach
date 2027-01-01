@@ -16,7 +16,7 @@ _BOOLS = ("camera_on", "voice_on", "overlay_on")
 
 def load(username: str) -> dict:
     """Saved setup for this user, or the defaults if they have not saved one yet."""
-    rows = db.query("SELECT * FROM user_settings WHERE username = ?", (username,))
+    rows = db.query("SELECT * FROM user_settings WHERE username = %s", (username,))
     if not rows:
         return dict(DEFAULTS)
     row = rows[0]
@@ -34,7 +34,7 @@ def save(username: str, **values) -> None:
         conn.execute(
             """INSERT INTO user_settings
                    (username, exercise, target_reps, target_sets, camera_on, voice_on, overlay_on, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                ON CONFLICT(username) DO UPDATE SET
                    exercise = excluded.exercise, target_reps = excluded.target_reps,
                    target_sets = excluded.target_sets, camera_on = excluded.camera_on,

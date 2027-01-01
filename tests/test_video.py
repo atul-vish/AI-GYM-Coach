@@ -16,8 +16,7 @@ from ui import video  # noqa: E402
 
 
 @pytest.fixture(autouse=True)
-def fresh_db(tmp_path, monkeypatch):
-    db.configure(tmp_path / "test.db")
+def setup(fresh_db, monkeypatch):
     clock = {"t": 1000.0}
 
     def tick():
@@ -49,6 +48,7 @@ def feed(proc, n):
     frame = av.VideoFrame.from_ndarray(np.zeros((480, 640, 3), np.uint8), format="bgr24")
     for _ in range(n):
         out = proc.recv(frame)
+    proc._saver.submit(int).result()  # sets are saved in the background: wait for them
     return out
 
 
@@ -56,7 +56,7 @@ def test_sets_are_saved_when_the_target_is_reached():
     poses = [squat(t) for t in wave(85, 175, 7, 2.0)]
     proc, sid = make(poses)
     out = feed(proc, len(poses))
-    rows = db.query("SELECT exercise, reps, avg_form FROM sets WHERE session_id = ? ORDER BY id", (sid,))
+    rows = db.query("SELECT exercise, reps, avg_form FROM sets WHERE session_id = %s ORDER BY id", (sid,))
     assert [(r["exercise"], r["reps"]) for r in rows] == [("Squat", 3), ("Squat", 3)]
     assert all(r["avg_form"] >= 80 for r in rows)
     assert out.to_ndarray(format="bgr24").shape == (720, 960, 3)
@@ -66,7 +66,7 @@ def test_hold_set_is_saved_in_seconds():
     poses = [plank_pose()] * (FPS * 12)
     proc, sid = make(poses, exercise="Plank", target=5)
     feed(proc, len(poses))
-    rows = db.query("SELECT exercise, reps FROM sets WHERE session_id = ?", (sid,))
+    rows = db.query("SELECT exercise, reps FROM sets WHERE session_id = %s", (sid,))
     assert [(r["exercise"], r["reps"]) for r in rows] == [("Plank", 5), ("Plank", 5)]
 
 
@@ -83,7 +83,7 @@ def test_unfinished_set_is_saved_when_the_session_ends():
     proc, sid = make(poses, target=5)
     feed(proc, len(poses))
     proc.flush(sid, "Squat")
-    rows = db.query("SELECT reps FROM sets WHERE session_id = ?", (sid,))
+    rows = db.query("SELECT reps FROM sets WHERE session_id = %s", (sid,))
     assert [r["reps"] for r in rows] == [2]
     proc.flush(sid, "Squat")                        # a second flush saves nothing more
     assert db.query("SELECT COUNT(*) AS n FROM sets")[0]["n"] == 1

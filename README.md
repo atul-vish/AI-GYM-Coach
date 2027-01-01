@@ -11,11 +11,11 @@ Needs Streamlit 1.51 or newer. To run the tests: `pip install -r requirements-de
 | File | What it does |
 |---|---|
 | `app.py` | Entry point. Shows the login, saves the user, opens `WORKOUT_PAGE`. |
-| `db.py` | SQLite setup: connection (WAL, foreign keys), versioned migrations, `query()` and `transaction()`. |
+| `db.py` | Postgres (Neon) setup: connection pool, versioned migrations, `query()` and `transaction()`. |
 | `auth.py` | Name validation, find-or-create user, `require_login()` guard. |
 | `sessions.py` | `start_session`, `log_set`, `end_session`, plus totals, history, streak and cleanup of abandoned sessions. |
 | `prefs.py` | Remembers each user's sidebar setup (exercise, targets, switches). |
-| `scripts/db_tool.py` | Command line helper: `init`, `status`, `backup`, `seed`, `reset`. |
+| `scripts/db_tool.py` | Command line helper: `init`, `status`, `backup`, `import`, `seed`, `reset`. |
 | `tests/` | Tests for the database, rep counting, camera thread and pages (`pytest -q`). |
 | `ui/login_ui.py`, `ui/login_stage.html`, `ui/theme_toggle.py` | Login screen: squat-tracking preview, native Streamlit form and the light/dark button. |
 | `ui/sidebar.py` | The sidebar: user card, navigation, live session card with timer, Start / Pause / End, live stats, setup, recent sessions, log out. |
@@ -46,24 +46,32 @@ For sample data, run `python scripts/db_tool.py seed`. Calories are a rough per-
 
 ## Database
 
-One SQLite file, `data/gym.db`, created automatically on first run. Tables: `users`, `sessions`, `sets`, `user_settings`.
+The data lives in Postgres on [Neon](https://neon.com), so the app needs an internet connection. Put the address in
+`.streamlit/secrets.toml`, which git ignores (or set the `DATABASE_URL` environment variable, which wins):
+
+```toml
+DATABASE_URL = "postgresql://..."
+```
+
+Copy it from the Neon console: open the project, press *Connect*, keep *Connection pooling* on. It contains a password, so never
+commit it. Tables are created on first run: `users`, `sessions`, `sets`, `user_settings`, `plan_items`.
 
 - Usernames are unique ignoring upper/lower case. Deleting a user deletes their sessions, sets and settings.
 - Values are checked by the database itself (reps above 0, form 0 to 100, valid status).
-- WAL mode and a busy timeout, so Streamlit's many reruns and several browser tabs do not lock each other out.
+- Repeated reads come from memory for up to 10 seconds. Any write by the app clears that at once.
 - Sessions left open by a closed tab are marked `abandoned` at the next login (after 12 hours).
 - Change the schema by appending a new script to `MIGRATIONS` in `db.py`. It runs once, automatically. Never edit an old one.
-- Move the file with the `GYM_DB_PATH` environment variable, for example to a mounted volume when you deploy.
 
 ```
-python scripts/db_tool.py status    # health check and row counts
-python scripts/db_tool.py backup    # safe copy into data/backups/
+python scripts/db_tool.py status    # server, schema version and row counts
+python scripts/db_tool.py backup    # all tables as JSON in data/backups/
+python scripts/db_tool.py import    # copy an old data/gym.db into an empty database
 python scripts/db_tool.py seed      # demo_user with a week of sample sessions
 python scripts/db_tool.py reset --yes
 ```
 
-If you ran the earlier version of this project, delete the old `data/gym.db` once. It was created without the new checks.
-Streamlit Community Cloud wipes local files on restart, so use a host with a persistent disk (or back up regularly) for real data.
+Earlier versions kept everything in the SQLite file `data/gym.db`. `import` only reads it, so it stays as a backup.
+When you deploy, add `DATABASE_URL` to the host's secrets.
 
 
 ## Live camera, rep counting and form score

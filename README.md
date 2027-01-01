@@ -10,7 +10,7 @@ Needs Streamlit 1.51 or newer. To run the tests: `pip install -r requirements-de
 
 | File | What it does |
 |---|---|
-| `app.py` | Entry point. Shows the login, saves the user, opens `WORKOUT_PAGE`. |
+| `app.py` | Entry point. Shows the login, saves the user, opens `HOME_PAGE` (Overview). |
 | `db.py` | Postgres (Neon) setup: connection pool, versioned migrations, `query()` and `transaction()`. |
 | `auth.py` | Name validation, find-or-create user, `require_login()` guard. |
 | `sessions.py` | `start_session`, `log_set`, `end_session`, plus totals, history, streak and cleanup of abandoned sessions. |
@@ -18,7 +18,7 @@ Needs Streamlit 1.51 or newer. To run the tests: `pip install -r requirements-de
 | `scripts/db_tool.py` | Command line helper: `init`, `status`, `backup`, `import`, `seed`, `reset`. |
 | `tests/` | Tests for the database, rep counting, camera thread and pages (`pytest -q`). |
 | `ui/login_ui.py`, `ui/login_stage.html`, `ui/theme_toggle.py` | Login screen: squat-tracking preview, native Streamlit form and the light/dark button. |
-| `ui/sidebar.py` | The sidebar: user card, navigation, live session card with timer, Start / Pause / End, live stats, setup, recent sessions, log out. |
+| `ui/sidebar.py` | The sidebar: user card, page menu and log out. |
 | `ui/session_view.py` | Session details: summary tiles, per-exercise table, reps-per-set chart, set log. |
 | `ui/components.py` | Small HTML helpers (stat tiles, duration and date formatting). |
 | `ui/theme.py`, `ui/styles.css`, `ui/sidebar.css` | Colours and layout for light and dark mode. |
@@ -110,7 +110,7 @@ After login the user lands on **Overview**. The left sidebar is navigation only:
 |---|---|---|
 | Overview | `pages/Overview.py` | Today's plan, days trained, streak, totals, this week, 12-week activity grid (sets per day), weekly progress and best set per exercise, full session history |
 | Live workout | `pages/Live_workout.py` | Camera, session timer and Start/Pause/End, live stats, session setup, today's plan shortcuts |
-| Workout plan | `pages/Workout_plan.py` | Three editable starter plans and a day-by-day editor |
+| Workout plan | `pages/Workout_plan.py` | Six editable starter plans and a day-by-day editor |
 | Settings | `pages/Settings.py` | Camera, overlay and voice switches, session defaults, account |
 | Log out | sidebar button | Ends any open session and returns to login |
 

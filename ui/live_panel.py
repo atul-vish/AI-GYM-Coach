@@ -6,6 +6,7 @@ import streamlit as st
 
 import plans
 import sessions
+from auth import current_user
 from ui.components import compact, fmt_duration, tiles
 from ui.controls import render_target_controls
 from ui.state import elapsed, end, pause, save_prefs, start
@@ -15,7 +16,7 @@ REST_SECONDS = 45
 
 def _rest_left(sid: int | None) -> int:
     """Seconds of rest left after the newest saved set."""
-    sets = sessions.session_sets(sid) if sid is not None else []
+    sets = sessions.session_sets(current_user(), sid) if sid is not None else []
     return max(0, math.ceil(sets[-1]["created_at"] + REST_SECONDS - time.time())) if sets else 0
 
 
@@ -28,7 +29,7 @@ def _live_card() -> bool:
         status, cls = "Paused", "paused"
     else:
         status, cls = "Ready", "idle"
-    t = sessions.exercise_progress(s.sid, s.exercise)
+    t = sessions.exercise_progress(current_user(), s.sid, s.exercise)
     goal = max(s.target_reps * s.target_sets, 1)
     proc = s.get("cam_proc")
     in_progress = proc.set_count() if proc and s.sid is not None else 0
@@ -66,7 +67,7 @@ def _card_and_next(user: str) -> None:
 
 def _live_stats() -> None:
     """Reps (hold time during a hold), sets, form and calories. A fragment, so it can refresh while the camera saves sets."""
-    t = sessions.totals(st.session_state.sid)
+    t = sessions.totals(current_user(), st.session_state.sid)
     hold = sessions.unit(st.session_state.exercise) == "sec"
     st.markdown(
         tiles(

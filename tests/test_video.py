@@ -40,7 +40,7 @@ def make(poses, exercise="Squat", target=3, running=True):
     sid = sessions.start_session(user)
     proc = video.GymVideoProcessor()
     proc.estimator = FakeEstimator(poses)
-    proc.configure(exercise=exercise, overlay=True, mirror=False, sid=sid, running=running, target=target)
+    proc.configure(user="shin", exercise=exercise, overlay=True, mirror=False, sid=sid, running=running, target=target)
     return proc, sid
 
 
@@ -60,6 +60,15 @@ def test_sets_are_saved_when_the_target_is_reached():
     assert [(r["exercise"], r["reps"]) for r in rows] == [("Squat", 3), ("Squat", 3)]
     assert all(r["avg_form"] >= 80 for r in rows)
     assert out.to_ndarray(format="bgr24").shape == (720, 960, 3)
+
+
+def test_a_set_is_never_saved_into_another_users_session(caplog):
+    poses = [squat(t) for t in wave(85, 175, 4, 2.0)]
+    proc, sid = make(poses)
+    proc.configure(auth.get_or_create_user("bob"), "Squat", True, False, sid=sid, running=True, target=3)
+    feed(proc, len(poses))
+    assert saved(sid) == [] and proc.error == "Could not save the set"
+    assert caplog.messages == ["Could not save the set: PermissionError"]  # the kind only, no names or values
 
 
 def test_hold_set_is_saved_in_seconds():
@@ -125,7 +134,7 @@ def test_picture_keeps_one_size_when_the_browser_changes_resolution(sizes, shown
 
 
 def saved(sid):
-    return [(r["exercise"], r["reps"]) for r in sessions.session_sets(sid)]
+    return [(r["exercise"], r["reps"]) for r in sessions.session_sets("shin", sid)]
 
 
 @pytest.mark.parametrize("paused_first", [False, True])
@@ -134,8 +143,8 @@ def test_switching_exercise_saves_the_unfinished_set(paused_first):
     proc, sid = make(poses, target=10)
     feed(proc, len(poses))
     if paused_first:
-        proc.configure("Squat", True, False, sid=sid, running=False, target=10)
-    proc.configure("Lunge", True, False, sid=sid, running=not paused_first, target=10)
+        proc.configure("shin", "Squat", True, False, sid=sid, running=False, target=10)
+    proc.configure("shin", "Lunge", True, False, sid=sid, running=not paused_first, target=10)
     assert saved(sid) == [("Squat", 4)]
 
 
@@ -152,7 +161,7 @@ def test_stopping_the_camera_saves_the_unfinished_set_once():
 def test_stopping_the_camera_in_practice_saves_nothing():
     poses = [squat(t) for t in wave(85, 175, 2, 2.0)]
     proc, _ = make(poses)
-    proc.configure("Squat", True, False, sid=None, running=False, target=10)
+    proc.configure("shin", "Squat", True, False, sid=None, running=False, target=10)
     feed(proc, len(poses))
     proc.on_ended()
     assert db.query("SELECT COUNT(*) AS n FROM sets")[0]["n"] == 0

@@ -234,7 +234,7 @@ To change the tables, add a script to the end of `MIGRATIONS` in `db.py`. It run
 
 The app never saves your video. But pose detection happens on the server, so if you use a hosted copy, your camera stream does leave your computer. Run it locally if you don't want that.
 
-Neon Auth keeps the emails and passwords. The app's own tables hold your training name, plan, preferences and workout history. Five wrong passwords lock an email for a minute.
+Neon Auth keeps the emails and passwords. The app's own tables hold your training name, plan, preferences and workout history. Five wrong passwords or codes lock an email for a minute. Sign-ups and reset emails are limited too: five per email in 15 minutes, and 20 an hour for everyone together.
 
 ## What it can't do yet
 

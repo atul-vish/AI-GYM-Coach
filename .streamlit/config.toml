@@ -22,6 +22,10 @@ dataframeHeaderBackgroundColor = "#1F1F22"
 [client]
 toolbarMode = "viewer"
 showSidebarNavigation = false
+showErrorDetails = "none"   # a crash shows a plain message, the details go to the server log only
+
+[browser]
+gatherUsageStats = false
 
 [server]
 headless = true

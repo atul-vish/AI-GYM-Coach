@@ -81,7 +81,7 @@ def test_an_account_without_a_name_can_finish_sign_up(accounts):
 
 def test_linking_an_old_name_keeps_its_history():
     sid = sessions.start_session(auth.get_or_create_user("Old_name"))
-    sessions.log_set(sid, "Squat", 10, 90)
+    sessions.log_set("Old_name", sid, "Squat", 10, 90)
     assert auth.link_name("old_name", MAIL, PW) == "Old_name"
     assert [s["reps"] for s in sessions.user_sets(auth.sign_in(MAIL, PW))] == [10]
     with pytest.raises(auth.AuthError, match="already has an account"):
@@ -103,6 +103,32 @@ def test_guessing_is_slowed_down(monkeypatch):
             guess()
     monkeypatch.setattr(auth, "LOCK_S", -1)  # the minute is over
     assert auth.sign_in(MAIL, PW) == "alice"
+
+
+def test_reset_emails_and_sign_ups_are_limited(monkeypatch):
+    for _ in range(auth.MAX_SENDS):
+        auth.send_reset_code(MAIL)
+    with pytest.raises(auth.AuthError, match="Wait 15 minutes"):
+        auth.send_reset_code(MAIL.upper())
+    for i in range(auth.MAX_SENDS):
+        with pytest.raises(auth.AuthError, match="at least 8"):
+            auth.sign_up(f"alice{i}", MAIL, "short")
+    with pytest.raises(auth.AuthError, match="Wait 15 minutes"):
+        auth.sign_up("alice", MAIL, PW)
+    assert db.query("SELECT 1 FROM users") == []  # a refused name is given back
+    monkeypatch.setattr(auth, "SEND_S", -1)  # the 15 minutes are over
+    assert auth.sign_up("alice", MAIL, PW) == "alice"
+
+
+def test_changing_the_email_does_not_get_around_the_limit():
+    for i in range(auth.MAX_ALL):
+        auth.send_reset_code(f"{i}@example.com")
+        auth.sign_up(f"user_{i}", f"{i}@example.com", PW)
+    with pytest.raises(auth.AuthError, match="in an hour"):
+        auth.send_reset_code("new@example.com")
+    with pytest.raises(auth.AuthError, match="in an hour"):
+        auth.sign_up("one_more", "new@example.com", PW)
+    assert auth.sign_in("0@example.com", PW) == "user_0"  # signing in still works
 
 
 def _page(mode: str) -> AppTest:

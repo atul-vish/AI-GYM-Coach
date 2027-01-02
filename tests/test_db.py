@@ -43,37 +43,37 @@ def test_bad_values_are_rejected():
 def test_log_set_clamps_form_and_totals():
     auth.get_or_create_user("alice")
     sid = sessions.start_session("alice")
-    sessions.log_set(sid, "Squat", 10, 120)  # clamped to 100
-    sessions.log_set(sid, "Squat", 10, 80)
-    t = sessions.totals(sid)
+    sessions.log_set("alice", sid, "Squat", 10, 120)  # clamped to 100
+    sessions.log_set("alice", sid, "Squat", 10, 80)
+    t = sessions.totals("alice", sid)
     assert (t["reps"], t["sets"], round(t["avg_form"])) == (20, 2, 90)
     assert round(t["kcal"], 1) == 6.4
-    assert sessions.exercise_breakdown(sid)[0]["reps"] == 20
+    assert sessions.exercise_breakdown("alice", sid)[0]["reps"] == 20
 
 
 def test_end_session_only_once():
     auth.get_or_create_user("alice")
     sid = sessions.start_session("alice")
-    sessions.end_session(sid, 60)
-    sessions.end_session(sid, 999)  # ignored, already done
-    assert sessions.get_session(sid)["duration_s"] == 60
+    sessions.end_session("alice", sid, 60)
+    sessions.end_session("alice", sid, 999)  # ignored, already done
+    assert sessions.get_session("alice", sid)["duration_s"] == 60
 
 
 def test_abandon_stale_closes_old_sessions_only():
     auth.get_or_create_user("alice")
     old, fresh = sessions.start_session("alice"), sessions.start_session("alice")
-    sessions.log_set(old, "Squat", 5, 90)
+    sessions.log_set("alice", old, "Squat", 5, 90)
     with db.transaction() as conn:
         conn.execute("UPDATE sessions SET started_at = %s, status = 'active' WHERE id = %s", (time.time() - 20 * 3600, old))
     assert sessions.abandon_stale("alice") == 1
-    assert sessions.get_session(old)["status"] == "abandoned"
-    assert sessions.get_session(fresh)["status"] == "active"
+    assert sessions.get_session("alice", old)["status"] == "abandoned"
+    assert sessions.get_session("alice", fresh)["status"] == "active"
 
 
 def test_deleting_a_user_removes_their_data():
     auth.get_or_create_user("alice")
     sid = sessions.start_session("alice")
-    sessions.log_set(sid, "Squat", 5, 90)
+    sessions.log_set("alice", sid, "Squat", 5, 90)
     prefs.save("alice", exercise="High knees")
     with db.transaction() as conn:
         conn.execute("DELETE FROM users WHERE username = 'alice'")
@@ -94,8 +94,8 @@ def test_prefs_roundtrip_and_defaults():
 def test_recent_sessions_and_stats():
     auth.get_or_create_user("alice")
     a = sessions.start_session("alice")
-    sessions.log_set(a, "Squat", 12, 95)
-    sessions.end_session(a, 100)
+    sessions.log_set("alice", a, "Squat", 12, 95)
+    sessions.end_session("alice", a, 100)
     stats = sessions.user_stats("alice")
     assert stats["sessions"] == 1 and stats["reps"] == 12 and stats["streak"] == 1
     rows = sessions.recent_sessions("alice")
@@ -147,10 +147,10 @@ def test_today_progress_counts_logged_sets():
     today = dt.date.today()
     plans.save_plan(u, {today.weekday(): [("Squat", 3, 10), ("High knees", 2, 20)]})
     sid = sessions.start_session(u)
-    sessions.log_set(sid, "Squat", 10, 90)
-    sessions.log_set(sid, "Squat", 10, 92)
-    sessions.log_set(sid, "Squat", 10, 94)
-    sessions.log_set(sid, "High knees", 20, 80)
+    sessions.log_set("shin", sid, "Squat", 10, 90)
+    sessions.log_set("shin", sid, "Squat", 10, 92)
+    sessions.log_set("shin", sid, "Squat", 10, 94)
+    sessions.log_set("shin", sid, "High knees", 20, 80)
     prog = plans.today_progress(u)
     assert [(p["exercise"], p["done_sets"], p["done"]) for p in prog] == [("Squat", 3, True), ("High knees", 1, False)]
     strip = plans.week_strip(u)
@@ -168,9 +168,9 @@ def test_streak_and_overview():
     o = stats.overview(u)
     assert o["days_trained"] == 0 and o["avg_form"] is None and o["streak"] == 0
     sid = sessions.start_session(u)
-    sessions.log_set(sid, "Squat", 10, 80)
-    sessions.log_set(sid, "Squat", 10, 100)
-    sessions.end_session(sid, 60)
+    sessions.log_set("shin", sid, "Squat", 10, 80)
+    sessions.log_set("shin", sid, "Squat", 10, 100)
+    sessions.end_session("shin", sid, 60)
     o = stats.overview(u)
     assert o["days_trained"] == 1 and o["reps"] == 20 and o["avg_form"] == 90 and o["sessions"] == 1 and o["streak"] == 1
 
@@ -213,14 +213,36 @@ def test_starting_again_closes_the_old_session():
     theirs = sessions.start_session(other)
     old = sessions.start_session(u)
     new = sessions.start_session(u)
-    assert [sessions.get_session(i)["status"] for i in (old, new, theirs)] == ["abandoned", "active", "active"]
-    sessions.log_set(old, "Squat", 5, 90)  # a second tab still on the old session loses nothing
-    assert len(sessions.session_sets(old)) == 1
+    assert [sessions.get_session(who, i)["status"] for who, i in ((u, old), (u, new), (other, theirs))] == ["abandoned", "active", "active"]
+    sessions.log_set("shin", old, "Squat", 5, 90)  # a second tab still on the old session loses nothing
+    assert len(sessions.session_sets("shin", old)) == 1
+
+
+# ---------- one user's session IDs are useless to another ----------
+@pytest.mark.parametrize("call", [
+    lambda who, sid: sessions.get_session(who, sid),
+    lambda who, sid: sessions.session_sets(who, sid),
+    lambda who, sid: sessions.totals(who, sid),
+    lambda who, sid: sessions.exercise_progress(who, sid, "Squat"),
+    lambda who, sid: sessions.exercise_breakdown(who, sid),
+    lambda who, sid: sessions.log_set(who, sid, "Squat", 5, 90),
+    lambda who, sid: sessions.end_session(who, sid, 60),
+])
+def test_another_users_session_is_refused(call):
+    alice, bob = _user("alice"), _user("bob")
+    sid = sessions.start_session(bob)
+    sessions.log_set(bob, sid, "Squat", 10, 90)
+    for who in (alice, None):
+        for given in (sid, str(sid), sid + 1000):  # a browser can send the ID as text
+            with pytest.raises(PermissionError, match="403"):
+                call(who, given)
+    assert sessions.get_session(bob, sid)["status"] == "active"
+    assert [s["reps"] for s in sessions.session_sets(bob, sid)] == [10]
 
 
 def test_empty_sessions_are_not_counted():
     u = _user()
-    sessions.end_session(sessions.start_session(u), 60)
+    sessions.end_session("shin", sessions.start_session(u), 60)
     assert stats.overview(u)["sessions"] == 0 and sessions.user_stats(u)["sessions"] == 0
 
 
@@ -228,10 +250,10 @@ def test_empty_sessions_are_not_counted():
 def test_holds_are_not_added_to_reps():
     u = _user()
     sid = sessions.start_session(u)
-    sessions.log_set(sid, "Plank", 60, 90)
-    sessions.log_set(sid, "Squat", 10, 50)
-    sessions.end_session(sid, 60)
-    for got in (sessions.totals(sid), stats.overview(u)):
+    sessions.log_set("shin", sid, "Plank", 60, 90)
+    sessions.log_set("shin", sid, "Squat", 10, 50)
+    sessions.end_session("shin", sid, 60)
+    for got in (sessions.totals("shin", sid), stats.overview(u)):
         assert (got["reps"], got["seconds"], got["avg_form"]) == (10, 60, 70)
         assert round(got["kcal"], 1) == 7.4  # 60 s x 0.07 + 10 x 0.32
     assert sessions.user_stats(u)["reps"] == 10
@@ -243,19 +265,19 @@ def test_holds_are_not_added_to_reps():
 def test_hold_only_session_still_counts():
     u = _user()
     sid = sessions.start_session(u)
-    sessions.log_set(sid, "Plank", 30, 80)
-    sessions.end_session(sid, 40)
+    sessions.log_set("shin", sid, "Plank", 30, 80)
+    sessions.end_session("shin", sid, 40)
     o = stats.overview(u)
     assert (o["reps"], o["seconds"], o["avg_form"], o["days_trained"], o["streak"]) == (0, 30, 80, 1, 1)
 
 
 def test_exercise_progress_is_per_exercise():
     sid = sessions.start_session(_user())
-    sessions.log_set(sid, "Squat", 12, 90)
-    sessions.log_set(sid, "Squat", 10, 90)
-    assert sessions.exercise_progress(sid, "Squat") == {"amount": 22, "sets": 2}
-    assert sessions.exercise_progress(sid, "Plank") == {"amount": 0, "sets": 0}
-    assert sessions.exercise_progress(None, "Squat") == {"amount": 0, "sets": 0}
+    sessions.log_set("shin", sid, "Squat", 12, 90)
+    sessions.log_set("shin", sid, "Squat", 10, 90)
+    assert sessions.exercise_progress("shin", sid, "Squat") == {"amount": 22, "sets": 2}
+    assert sessions.exercise_progress("shin", sid, "Plank") == {"amount": 0, "sets": 0}
+    assert sessions.exercise_progress("shin", None, "Squat") == {"amount": 0, "sets": 0}
 
 
 # ---------- what to do next, and progress over time ----------
@@ -265,14 +287,14 @@ def test_next_item_is_the_first_unfinished_one():
     plans.save_plan(u, {today.weekday(): [("Squat", 1, 10), ("Plank", 1, 30)]})
     assert plans.next_item(u)["exercise"] == "Squat"
     sid = sessions.start_session(u)
-    sessions.log_set(sid, "Squat", 10, 90)
+    sessions.log_set("shin", sid, "Squat", 10, 90)
     assert plans.next_item(u)["exercise"] == "Plank"
-    sessions.log_set(sid, "Plank", 30, 90)
+    sessions.log_set("shin", sid, "Plank", 30, 90)
     assert plans.next_item(u) is None
 
 
 def _log_on(sid, day, exercise, reps, form):
-    sessions.log_set(sid, exercise, reps, form)
+    sessions.log_set("shin", sid, exercise, reps, form)
     at = dt.datetime.combine(day, dt.time(12)).timestamp()
     with db.transaction() as conn:
         conn.execute("UPDATE sets SET created_at = %s WHERE id = (SELECT MAX(id) FROM sets)", (at,))
@@ -300,7 +322,7 @@ def test_bests_are_single_sets_not_sums():
     assert stats.bests(u) == {}
     sid = sessions.start_session(u)
     for exercise, amount in (("Squat", 10), ("Squat", 14), ("Squat", 12), ("Plank", 45)):
-        sessions.log_set(sid, exercise, amount, 90)
+        sessions.log_set("shin", sid, exercise, amount, 90)
     assert stats.bests(u) == {"Squat": 14, "Plank": 45}
 
 
@@ -331,8 +353,8 @@ def test_import_copies_the_old_file_once(tmp_path):
     old.close()
     before = path.read_bytes()
     assert import_sqlite(path) == {"users": 1, "sessions": 1, "sets": 1, "user_settings": 0, "plan_items": 0}
-    assert sessions.get_session(7)["started_at"] == 1767225600.123456
-    assert sessions.session_sets(7)[0]["id"] == 41
+    assert sessions.get_session("Shin", 7)["started_at"] == 1767225600.123456
+    assert sessions.session_sets("Shin", 7)[0]["id"] == 41
     assert path.read_bytes() == before
     assert sessions.start_session("Shin") == 8  # ids go on after the copied ones
     with pytest.raises(ValueError):
@@ -351,11 +373,11 @@ def test_only_one_session_is_active_when_two_tabs_start_together():
 
 def test_repeated_reads_are_cached_until_a_write():
     sid = sessions.start_session(_user())
-    sessions.log_set(sid, "Squat", 10, 90)
-    first = sessions.session_sets(sid)
+    sessions.log_set("shin", sid, "Squat", 10, 90)
+    first = sessions.session_sets("shin", sid)
     first[0]["reps"] = 999  # a caller changing its copy must not change the cache
     with db._ready_pool().connection() as conn:
         conn.execute("UPDATE sets SET reps = 11")  # another server: not seen until the cache expires
-    assert sessions.session_sets(sid)[0]["reps"] == 10
-    sessions.log_set(sid, "Squat", 12, 90)
-    assert [r["reps"] for r in sessions.session_sets(sid)] == [11, 12]
+    assert sessions.session_sets("shin", sid)[0]["reps"] == 10
+    sessions.log_set("shin", sid, "Squat", 12, 90)
+    assert [r["reps"] for r in sessions.session_sets("shin", sid)] == [11, 12]

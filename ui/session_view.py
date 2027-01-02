@@ -6,16 +6,19 @@ import pandas as pd
 import streamlit as st
 
 import sessions
+from auth import current_user
 from ui.components import compact, fmt_duration, tiles
 
 
 def render_session_details(session_id: int, live_seconds: float | None = None) -> None:
-    sess = sessions.get_session(session_id)
-    if not sess:
-        st.info("That session could not be found.")
+    user = current_user()
+    try:
+        sess = sessions.get_session(user, session_id)
+    except PermissionError:  # the browser sends the picked ID, so it can be tampered with
+        st.error("403: you do not have access to this session.")
         return
-    totals = sessions.totals(session_id)
-    sets = sessions.session_sets(session_id)
+    totals = sessions.totals(user, session_id)
+    sets = sessions.session_sets(user, session_id)
 
     if live_seconds is not None:
         duration = live_seconds
@@ -57,7 +60,7 @@ def render_session_details(session_id: int, live_seconds: float | None = None) -
     left, right = st.columns([1, 1], gap="large")
     with left:
         st.markdown('<p class="sb-label">By exercise</p>', unsafe_allow_html=True)
-        by_ex = pd.DataFrame(sessions.exercise_breakdown(session_id)).rename(
+        by_ex = pd.DataFrame(sessions.exercise_breakdown(user, session_id)).rename(
             columns={"exercise": "Exercise", "sets": "Sets", "reps": "Reps or sec", "avg_form": "Avg form %"}
         )
         by_ex["Avg form %"] = by_ex["Avg form %"].round(0).astype(int)

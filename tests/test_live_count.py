@@ -53,10 +53,10 @@ def test_ending_while_paused_saves_only_the_real_reps():
 
 def test_a_new_session_does_not_inherit_the_previous_set():
     proc = video.GymVideoProcessor()
-    proc.configure("Squat", True, False, sid=1, running=True, target=10)
+    proc.configure("shin", "Squat", True, False, sid=1, running=True, target=10)
     _, t = reps(proc.analyzer, 2, 0.0)
-    proc.configure("Squat", True, False, sid=1, running=False, target=10)  # paused
-    proc.configure("Squat", True, False, sid=2, running=True, target=10)   # different session
+    proc.configure("shin", "Squat", True, False, sid=1, running=False, target=10)  # paused
+    proc.configure("shin", "Squat", True, False, sid=2, running=True, target=10)   # different session
     assert proc.analyzer.update(squat(175), "Squat", t).rep_count == 0
 
 
@@ -75,7 +75,7 @@ def test_side_panel_shows_reps_of_the_set_in_progress():
             def set_count(self):
                 return 4
 
-        st.session_state.update(sid=sid, running=True, started_at=0.0, elapsed_before=0.0,
+        st.session_state.update(username="shin", sid=sid, running=True, started_at=0.0, elapsed_before=0.0,
                                 exercise="Squat", target_reps=12, target_sets=3, cam_proc=Proc())
         _live_card()
 
@@ -94,7 +94,7 @@ def live_card(sid, exercise, reps, sets, in_progress=0, running=True):
 
         from ui.live_panel import _live_card
 
-        st.session_state.update(sid=sid, running=running, started_at=0.0, elapsed_before=0.0,
+        st.session_state.update(username="shin", sid=sid, running=running, started_at=0.0, elapsed_before=0.0,
                                 exercise=exercise, target_reps=reps, target_sets=sets,
                                 cam_proc=SimpleNamespace(set_count=lambda: in_progress))
         _live_card()
@@ -107,7 +107,7 @@ def live_card(sid, exercise, reps, sets, in_progress=0, running=True):
 def test_card_ignores_other_exercises():
     sid = sessions.start_session(auth.get_or_create_user("shin"))
     for _ in range(3):
-        sessions.log_set(sid, "Squat", 12, 90)
+        sessions.log_set("shin", sid, "Squat", 12, 90)
     card = live_card(sid, "Plank", 30, 3)
     assert "Set 1 of 3" in card and "0 of 90 sec" in card
 
@@ -115,7 +115,7 @@ def test_card_ignores_other_exercises():
 def test_card_says_when_all_sets_are_done():
     sid = sessions.start_session(auth.get_or_create_user("shin"))
     for _ in range(3):
-        sessions.log_set(sid, "Squat", 12, 90)
+        sessions.log_set("shin", sid, "Squat", 12, 90)
     assert "All sets done" in live_card(sid, "Squat", 12, 3)
 
 
@@ -123,7 +123,7 @@ def test_card_says_when_all_sets_are_done():
 def saved_set(seconds_ago):
     """A session with one squat set, saved this long ago."""
     sid = sessions.start_session(auth.get_or_create_user("shin"))
-    sessions.log_set(sid, "Squat", 12, 90)
+    sessions.log_set("shin", sid, "Squat", 12, 90)
     with db.transaction() as conn:
         conn.execute("UPDATE sets SET created_at = %s", (time.time() - seconds_ago,))
     return sid
@@ -165,7 +165,7 @@ def test_picking_a_plan_item_redraws_the_whole_page(part):
         from ui.state import init_state
 
         init_state("shin")
-        st.session_state.update(sid=sid, running=True, exercise="Squat", target_reps=12, target_sets=1)
+        st.session_state.update(username="shin", sid=sid, running=True, exercise="Squat", target_reps=12, target_sets=1)
         live_panel._use_plan_item("Plank", 2, 30, "shin")  # the button's callback, which runs before the fragment
         with mock.patch.object(st, "rerun") as rerun:
             getattr(live_panel, part)("shin")

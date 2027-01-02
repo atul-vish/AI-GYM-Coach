@@ -3,9 +3,10 @@
 Your camera / form-analysis code only needs three calls:
 
     sid = sessions.start_session(username)
-    sessions.log_set(sid, "Squat", reps=12, avg_form=93.5)
-    sessions.end_session(sid, duration_s)
+    sessions.log_set(username, sid, "Squat", reps=12, avg_form=93.5)
+    sessions.end_session(username, sid, duration_s)
 
+A session ID that is not this user's raises PermissionError, in every function that takes one.
 The sidebar and the Sessions page read everything back from here.
 """
 import datetime as dt
@@ -78,16 +79,20 @@ def start_session(username: str) -> int:
         return cur.fetchone()["id"]
 
 
-def log_set(session_id: int, exercise: str, reps: int, avg_form: float) -> None:
+def log_set(username: str, session_id: int, exercise: str, reps: int, avg_form: float) -> None:
     """Record one finished set. avg_form is 0 to 100."""
     with db.transaction() as conn:
-        conn.execute(
-            "INSERT INTO sets (session_id, exercise, reps, avg_form, created_at) VALUES (%s, %s, %s, %s, %s)",
-            (session_id, exercise, int(reps), max(0.0, min(100.0, float(avg_form))), time.time()),
-        )
+        saved = conn.execute(
+            """INSERT INTO sets (session_id, exercise, reps, avg_form, created_at)
+               SELECT id, %s, %s, %s, %s FROM sessions WHERE id = %s AND username = %s""",
+            (exercise, int(reps), max(0.0, min(100.0, float(avg_form))), time.time(), session_id, username),
+        ).rowcount
+    if not saved:
+        raise PermissionError("403: not this user's session")
 
 
-def end_session(session_id: int, duration_s: float) -> None:
+def end_session(username: str, session_id: int, duration_s: float) -> None:
+    get_session(username, session_id)
     with db.transaction() as conn:
         conn.execute(
             "UPDATE sessions SET ended_at = %s, duration_s = %s, status = 'done' WHERE id = %s AND status = 'active'",
@@ -106,18 +111,22 @@ def abandon_stale(username: str, max_age_hours: float = 12) -> int:
 
 
 # ---------- reading ----------
-def get_session(session_id: int) -> dict | None:
-    rows = db.query("SELECT * FROM sessions WHERE id = %s", (session_id,))
-    return rows[0] if rows else None
+def get_session(username: str, session_id: int) -> dict:
+    """The one ownership check. A missing session and someone else's look the same, so IDs cannot be probed."""
+    rows = db.query("SELECT * FROM sessions WHERE id = %s AND username = %s", (session_id, username))
+    if not rows:
+        raise PermissionError("403: not this user's session")
+    return rows[0]
 
 
-def session_sets(session_id: int) -> list[dict]:
+def session_sets(username: str, session_id: int) -> list[dict]:
+    get_session(username, session_id)
     return db.query("SELECT * FROM sets WHERE session_id = %s ORDER BY id", (session_id,))
 
 
-def totals(session_id: int | None) -> dict:
+def totals(username: str, session_id: int | None) -> dict:
     """Reps, hold seconds, sets, average form per set and estimated calories for one session."""
-    return add_up(session_sets(session_id) if session_id is not None else [])
+    return add_up(session_sets(username, session_id) if session_id is not None else [])
 
 
 def add_up(sets: list[dict]) -> dict:
@@ -131,9 +140,9 @@ def add_up(sets: list[dict]) -> dict:
     }
 
 
-def exercise_progress(session_id: int | None, exercise: str) -> dict:
+def exercise_progress(username: str, session_id: int | None, exercise: str) -> dict:
     """Reps (or seconds) and sets of one exercise in a session."""
-    sets = [s for s in session_sets(session_id) if s["exercise"] == exercise] if session_id is not None else []
+    sets = [s for s in session_sets(username, session_id) if s["exercise"] == exercise] if session_id is not None else []
     return {"amount": sum(s["reps"] for s in sets), "sets": len(sets)}
 
 
@@ -144,9 +153,9 @@ def user_sets(username: str) -> list[dict]:
     )
 
 
-def exercise_breakdown(session_id: int) -> list[dict]:
+def exercise_breakdown(username: str, session_id: int) -> list[dict]:
     out: dict[str, dict] = {}
-    for s in session_sets(session_id):
+    for s in session_sets(username, session_id):
         row = out.setdefault(s["exercise"], {"exercise": s["exercise"], "sets": 0, "reps": 0, "form_x_reps": 0.0})
         row["sets"] += 1
         row["reps"] += s["reps"]

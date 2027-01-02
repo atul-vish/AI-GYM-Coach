@@ -2,15 +2,11 @@
 
 Run with:  streamlit run app.py
 """
-from pathlib import Path
-
 import streamlit as st
 
 import sessions
 from auth import current_user, login
 from ui.login_ui import render_login
-
-BASE = Path(__file__).parent
 
 # Where users land right after login (relative to this file).
 HOME_PAGE = "pages/Overview.py"
@@ -24,10 +20,7 @@ st.set_page_config(
 
 
 def go_home() -> None:
-    if (BASE / HOME_PAGE).exists():
-        st.switch_page(HOME_PAGE)
-    st.error(f"Missing page: {HOME_PAGE}")
-    st.stop()
+    st.switch_page(HOME_PAGE)
 
 
 # Already signed in during this browser session: skip the login screen.

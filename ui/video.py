@@ -8,6 +8,7 @@ The browser opens the camera and streams frames to a Python worker thread
 the overlay is drawn on it, and the video streams back to the page. When a set reaches its target
 and a session is running, the set is saved with sessions.log_set(...).
 """
+import logging
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -22,7 +23,10 @@ import analysis
 import replog
 import sessions
 from analysis import Analyzer, FrameResult, PoseEstimator
+from auth import current_user
 from coach import Coach
+
+_logger = logging.getLogger(__name__)
 
 # Prefer a front camera at 720p, but accept anything the device can give.
 MEDIA_CONSTRAINTS = {
@@ -57,6 +61,7 @@ class GymVideoProcessor(VideoProcessorBase):
         self.exercise = ""
         self.overlay = True
         self.mirror = True
+        self.user = ""
         self.sid: int | None = None
         self.logging = False
         self.target = 12
@@ -72,18 +77,19 @@ class GymVideoProcessor(VideoProcessorBase):
         self.replog = replog.open_log()  # None unless GYM_REP_LOG is set
         self._last = time.perf_counter()
 
-    def configure(self, exercise: str, overlay: bool, mirror: bool, sid: int | None, running: bool, target: int) -> None:
+    def configure(self, user: str, exercise: str, overlay: bool, mirror: bool, sid: int | None, running: bool, target: int) -> None:
         unfinished = None
         with self._lock:
             if sid != self.sid:
                 self.analyzer.discard_held()
             elif sid is not None and exercise != self.exercise:  # switching mid-set must not drop the reps done so far
                 unfinished = self.exercise, self.analyzer.partial()
+            self.user = user
             self.exercise, self.overlay, self.mirror, self.sid, self.target = exercise, overlay, mirror, sid, int(target)
             self.logging = sid is not None and running
             self.analyzer.configure(self.target, self.logging)
         if unfinished and unfinished[1]:
-            self._saver.submit(self._save, sid, *unfinished).result()
+            self._saver.submit(self._save, user, sid, *unfinished).result()
 
     def snapshot(self) -> tuple[FrameResult, float]:
         with self._lock:
@@ -98,20 +104,26 @@ class GymVideoProcessor(VideoProcessorBase):
         with self._lock:
             return self.analyzer.set_count()
 
-    def _save(self, sid: int, exercise: str, done: analysis.SetResult) -> None:
+    def _fail(self, text: str, e: Exception) -> None:
+        """Plain text on the video. Only the kind of error is logged, because its message can hold user data."""
+        if self.error != text:  # once, not on every frame
+            _logger.warning("%s: %s", text, type(e).__name__)
+        self.error = text
+
+    def _save(self, user: str, sid: int, exercise: str, done: analysis.SetResult) -> None:
         amount = done.reps if sessions.unit(exercise) == "reps" else max(1, round(done.seconds))
         try:
-            sessions.log_set(sid, exercise, amount, done.form)
+            sessions.log_set(user, sid, exercise, amount, done.form)
             self.saved_sets += 1
         except Exception as e:  # e.g. the session was just ended; never break the video
-            self.error = f"Could not save the set: {type(e).__name__}"
+            self._fail("Could not save the set", e)
 
     def flush(self, sid: int, exercise: str) -> None:
         """Save the unfinished set (called when the session ends early)."""
         with self._lock:
-            part = self.analyzer.partial()
+            user, part = self.user, self.analyzer.partial()
         if part:
-            self._saver.submit(self._save, sid, exercise, part).result()
+            self._saver.submit(self._save, user, sid, exercise, part).result()
 
     def on_ended(self) -> None:
         """Called by streamlit-webrtc when the camera stops: keep the reps done so far."""
@@ -126,8 +138,8 @@ class GymVideoProcessor(VideoProcessorBase):
     def recv(self, frame: av.VideoFrame) -> av.VideoFrame:
         img = frame.to_ndarray(format="bgr24")
         with self._lock:
-            exercise, overlay, mirror, sid, logging, target = (
-                self.exercise, self.overlay, self.mirror, self.sid, self.logging, self.target,
+            user, exercise, overlay, mirror, sid, logging, target = (
+                self.user, self.exercise, self.overlay, self.mirror, self.sid, self.logging, self.target,
             )
         scale = FRAME_LONG_SIDE / max(img.shape[:2])
         if scale != 1:
@@ -144,7 +156,7 @@ class GymVideoProcessor(VideoProcessorBase):
         except FileNotFoundError:
             self.error = "Pose model missing"
         except Exception as e:  # a pose problem must never freeze the video
-            self.error = f"Pose error: {type(e).__name__}"
+            self._fail("Pose error", e)
 
         pose_ms = (time.perf_counter_ns() - started) / 1e6
         now = time.perf_counter()
@@ -153,7 +165,7 @@ class GymVideoProcessor(VideoProcessorBase):
                 result = self.analyzer.update(pts, exercise, now)
             except Exception as e:
                 result = FrameResult(feedback="Analysis error")
-                self.error = f"Analysis error: {type(e).__name__}"
+                self._fail("Analysis error", e)
             fps = 1.0 / max(now - self._last, 1e-3)
             self._last = now
             self.fps = fps if self.fps == 0 else 0.9 * self.fps + 0.1 * fps
@@ -168,7 +180,7 @@ class GymVideoProcessor(VideoProcessorBase):
                 except OSError:
                     self.replog = None  # a full disk must not stop the video
         if result.completed and sid is not None:
-            self._saver.submit(self._save, sid, exercise, result.completed)
+            self._saver.submit(self._save, user, sid, exercise, result.completed)
 
         if overlay:
             _draw(img, result, exercise, shown_fps, target, logging, self.error)
@@ -252,8 +264,7 @@ def flush_partial_set() -> None:
 
 def _model_card() -> None:
     st.markdown(
-        '<p class="sb-empty"><b>Pose model needed.</b> Rep counting uses a free 6 MB MediaPipe model that is downloaded once '
-        "and saved in the <code>models</code> folder.</p>",
+        '<p class="sb-empty"><b>Pose model needed.</b> Rep counting uses a free 6 MB MediaPipe model that is downloaded once.</p>',
         unsafe_allow_html=True,
     )
     if st.button("Download pose model", icon=":material/download:", key="dl_model"):
@@ -261,10 +272,8 @@ def _model_card() -> None:
             try:
                 analysis.download_model()
             except Exception as e:
-                st.error(
-                    f"Download failed ({type(e).__name__}). Save the file by hand as models/pose_landmarker_lite.task from "
-                    f"{analysis.MODEL_URL}"
-                )
+                _logger.warning("Pose model download failed: %s", type(e).__name__)
+                st.error("The download failed. Try again in a moment.")
                 return
         st.rerun()
 
@@ -303,7 +312,7 @@ def render_video() -> None:
     s["cam_proc"] = proc
     if proc:
         proc.configure(
-            exercise=s.get("exercise", ""), overlay=s.get("overlay_on", True), mirror=True,
+            user=current_user(), exercise=s.get("exercise", ""), overlay=s.get("overlay_on", True), mirror=True,
             sid=s.get("sid"), running=s.get("running", False), target=s.get("target_reps", 12),
         )
 

@@ -17,11 +17,14 @@ import db
 
 NAME_RE = re.compile(r"^[A-Za-z0-9_]{3,24}$")
 PASSWORD_MIN, PASSWORD_MAX = 8, 128   # Neon Auth's own limits
-MAX_TRIES, LOCK_S = 5, 60
+MAX_TRIES, LOCK_S = 5, 60             # wrong passwords or codes, per email
+MAX_SENDS, SEND_S = 5, 15 * 60        # reset emails, and sign-ups, per email
+MAX_ALL, ALL_S = 20, 60 * 60          # the same two for everyone together, so changing the email does not help
 
-# Neon Auth limits tries per address, and every visitor reaches it from this server's address. So count per email here.
+# Neon Auth limits tries per address, and every visitor reaches it from this server's address. So count here,
+# per email and in total. Not per visitor: Streamlit's ip_address is easy to fake.
 # shortcut: counted in this process only, move to the database if the app ever runs on several servers
-_tries: dict[str, tuple[int, float]] = {}   # lower-case email -> (wrong tries, time of the last one)
+_tries: dict[tuple[str, str], tuple[int, float]] = {}   # (what, lower-case email) -> (tries, time of the first one)
 _tries_lock = threading.Lock()
 
 MESSAGES = {
@@ -70,31 +73,44 @@ def _call(path: str, **body: str) -> dict:
             code = json.load(e).get("code", "")
         except ValueError:
             code = ""
-        raise AuthError(MESSAGES.get(code, f"Sign-in service error ({code or e.code}). Try again."), code) from e
+        raise AuthError(MESSAGES.get(code, "The sign-in service had a problem. Try again."), code) from e
     except OSError as e:
         raise AuthError("The sign-in service cannot be reached. Try again in a moment.") from e
 
 
+def _count(what: str, email: str, most: int, window: float, text: str) -> None:
+    """Count one try, or refuse it with this text when there were already `most` in the window."""
+    key, now = (what, email.lower()), time.time()
+    with _tries_lock:  # counted before the call, so parallel tries cannot slip past the limit
+        tries, first = _tries.get(key, (0, now))
+        if now - first > window:
+            tries, first = 0, now
+        if tries >= most:
+            raise AuthError(text)
+        if len(_tries) > 10_000:
+            for old in [k for k, (_, t) in _tries.items() if now - t > ALL_S]:
+                del _tries[old]
+        _tries[key] = (tries + 1, first)
+
+
 def _limited(email: str, path: str, **body: str) -> dict:
     """_call for anything that can be guessed: at most MAX_TRIES wrong ones per email, then a pause."""
-    key, now = email.lower(), time.time()
-    with _tries_lock:  # counted before the check, so parallel guesses cannot slip past the limit
-        wrong, last = _tries.get(key, (0, 0.0))
-        if now - last > LOCK_S:
-            wrong = 0
-        if wrong >= MAX_TRIES:
-            raise AuthError("Too many wrong tries. Wait a minute, then try again.")
-        if len(_tries) > 10_000:
-            _tries.clear()
-        _tries[key] = (wrong + 1, now)
+    _count("guess", email, MAX_TRIES, LOCK_S, "Too many wrong tries. Wait a minute, then try again.")
     answer = _call(path, email=email, **body)
     with _tries_lock:
-        _tries.pop(key, None)
+        _tries.pop(("guess", email.lower()), None)
     return answer
+
+
+def _count_send(what: str, email: str) -> None:
+    """Limit sign-ups and reset emails, which cost something even when nothing is guessed."""
+    _count(what, email, MAX_SENDS, SEND_S, "Too many requests for this email. Wait 15 minutes, then try again.")
+    _count(what, "", MAX_ALL, ALL_S, "Too many requests right now. Try again in an hour.")
 
 
 def _account(name: str, email: str, password: str) -> str:
     """The id of a new Neon Auth account, or of the existing one when this is its password."""
+    _count_send("sign-up", email)
     try:
         return _call("/sign-up/email", email=email, password=password, name=name)["user"]["id"]
     except AuthError as e:
@@ -139,6 +155,7 @@ def sign_in(email: str, password: str) -> str:
 
 def send_reset_code(email: str) -> None:
     """Email a code for a new password. Neon Auth answers the same for unknown emails."""
+    _count_send("reset", email)
     _call("/email-otp/request-password-reset", email=email)
 
 
@@ -171,8 +188,7 @@ def login(name: str) -> None:
 
 
 def logout() -> None:
-    st.session_state.pop("username", None)
-    st.session_state.pop("prefs_user", None)  # so the next person's saved setup is loaded
+    st.session_state.clear()  # the next person in this tab must not see the last session, plan edits or setup
 
 
 def current_user() -> str | None:

@@ -10,6 +10,7 @@ import streamlit as st
 
 import prefs
 import sessions
+from auth import current_user
 
 DEFAULTS = {
     "sid": None,            # id of the active session, None when no session is open
@@ -87,6 +88,6 @@ def end() -> None:
     from ui.video import flush_partial_set  # local import: ui.video needs the camera libraries
 
     flush_partial_set()  # keep reps from a set that was not finished
-    sessions.end_session(s.sid, elapsed())
+    sessions.end_session(current_user(), s.sid, elapsed())
     s.last_sid, s.sid = s.sid, None
     s.running, s.elapsed_before = False, 0.0

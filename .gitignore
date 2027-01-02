@@ -9,3 +9,6 @@ models/*.part
 
 .venv/
 .streamlit/secrets.toml
+
+CLAUDE.md 
+CLAUDE.md
